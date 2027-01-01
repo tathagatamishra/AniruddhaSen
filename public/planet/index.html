@@ -985,7 +985,7 @@ function buildTerrain(pl){
   if (def.logo) { const grp = buildLogoPlanet(def); pl.spin.add(grp); pl.terrain = grp; pl.field = { flat:true, radius:() => 1, glow:0 }; pl.hiRes = true; return; }
   if (def.glass) { const grp = buildGlass(def); pl.spin.add(grp); pl.terrain = grp; pl.glassLogo = grp.userData.logo; pl.field = { flat:true, radius:() => 1, glow:0 }; pl.hiRes = true; return; }
   pl.token = (pl.token || 0) + 1; pl.hiRes = false; pl.upgrading = false;
-  const S = def.hero ? 512 : 192;
+  const S = def.hero ? 256 : 128;       // fast first paint; the hero is upgraded to 1024 in the background (upgradeTexture)
   pl.field = def.hero ? makeField({ ...def, seed }, PRESETS[P.preset] || def.env) : moonField(def.style, seed);
   const mat = planetMaterial(paintPlanetCube(pl.field, S), pl.field.glow || 0, def.faceted, def.hero);
   const mesh = new THREE.Mesh(planetGeometry(pl.field, def.hero ? 12 : 6), mat); mesh.userData.kind = 'terrain'; if (def.sq) mesh.scale.set(...def.sq); pl.spin.add(mesh); pl.terrain = mesh;
@@ -1543,7 +1543,7 @@ function updateStats(now){
 async function rebuildAll(){
   $('loading').classList.remove('done'); setLoad(0, 'Painting planet textures…'); await tick();
   const t0 = performance.now();
-  for (let i = 0; i < PLANETS.length; i++) { const pl = PLANETS[i]; buildTerrain(pl); setLoad((i+.5)/PLANETS.length, `Painting planets… ${i+1}/${PLANETS.length}`); await tick(); if (pl.def.hero) { buildLife(pl); await tick(); } }
+  window.__tm = []; for (let i = 0; i < PLANETS.length; i++) { const pl = PLANETS[i]; const ta = performance.now(); buildTerrain(pl); window.__tm.push(['terrain '+pl.def.name, Math.round(performance.now()-ta)]); setLoad((i+.5)/PLANETS.length, `Painting planets… ${i+1}/${PLANETS.length}`); await tick(); if (pl.def.hero) { const tb = performance.now(); buildLife(pl); window.__tm.push(['life', Math.round(performance.now()-tb)]); await tick(); } }
   applyWireframe(); applyCloudAmount(); buildMs = performance.now() - t0; unpin(); card.classList.remove('show'); shownIdx = -1;
   $('loading').classList.add('done');
   upgradeTexture(PLANETS[PLANETS.length-1]);           // the hero planet is always close: give it the 2048 texture
@@ -1626,7 +1626,8 @@ function frame(){
 }
 
 (async () => {
-  try { await loadAssets(); makeFernMat(); }
+  window.__mk = [['start', Math.round(performance.now())]];
+  try { await loadAssets(); window.__mk.push(['assets', Math.round(performance.now())]); makeFernMat(); }
   catch (e) {
     console.error(e);
     fail(`<div><b>Couldn't load the OPD model files.</b><br><br>This page loads <code>assets/opd/*.glb</code>, which browsers block when the file is opened directly.<br>Serve this folder instead, e.g. <code>python -m http.server 5510</code>, then open <code>http://127.0.0.1:5510/</code>.<br><br><small>${esc(e && e.message || e)}</small></div>`);
@@ -1634,9 +1635,10 @@ function frame(){
   }
   PROFILES.forEach((def, i) => createPlanet(def, i));
   createPlanet(HERO, PROFILES.length);                 // the main planet lives at the end of the list
-  await rebuildAll(); fitSystem();
+  window.__mk.push(['planets created', Math.round(performance.now())]);
+  await rebuildAll(); window.__mk.push(['rebuilt', Math.round(performance.now())]); fitSystem();
   window.__dbg = { PLANETS, renderer, scene, camera, cloudUniforms, controls };
-  renderer.setAnimationLoop(frame);
+  renderer.setAnimationLoop(frame); window.__mk.push(['loop started', Math.round(performance.now())]);
 })();
 </script>
 </body>

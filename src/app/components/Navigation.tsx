@@ -12,7 +12,9 @@ import {
   FileText,
   Award,
   Users,
-  Presentation
+  Presentation,
+  ChevronLeft,
+  ChevronsLeft
 } from 'lucide-react';
 import { Button } from '@/app/components/ui/button';
 
@@ -30,7 +32,11 @@ const navItems = [
   { id: 'workshops', label: 'Workshop Attended', icon: Presentation },
 ];
 
-export function Navigation() {
+export type SidebarMode = 'full' | 'icons' | 'hidden';
+
+/** Desktop sidebar has three stages: full -> icons only -> hidden (restored from the floating button in App). Mobile keeps its own slide-in drawer. */
+export function Navigation({ mode = 'full', onModeChange }: { mode?: SidebarMode; onModeChange?: (m: SidebarMode) => void }) {
+  const icons = mode === 'icons';
   const [isScrolled, setIsScrolled] = useState(false);
   const [activeSection, setActiveSection] = useState('personal');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -98,29 +104,35 @@ export function Navigation() {
 
       {/* Sidebar */}
       <aside
-        className={`fixed top-0 left-0 h-screen max-h-screen bg-white/80 backdrop-blur-xl border-r border-gray-200/50 shadow-2xl z-50 transition-transform duration-300 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-          } w-72`}
+        className={`fixed top-0 left-0 h-screen max-h-screen bg-white/80 backdrop-blur-xl border-r border-gray-200/50 shadow-2xl z-50 transition-transform duration-300 flex flex-col ${isSidebarOpen ? 'translate-x-0' : mode === 'hidden' ? '-translate-x-full' : '-translate-x-full lg:translate-x-0'
+          } w-72 ${icons ? 'lg:w-[5.5rem]' : 'lg:w-72'}`}
       >
         {/* Sidebar Header */}
-        <div className="p-6 border-b border-gray-200/50 bg-gradient-to-br from-[#E3F2FD]/50 to-[#F3E5F5]/50">
-          <div className="flex items-center justify-between mb-2">
-            <h1 className="text-2xl font-bold bg-gradient-to-r from-[#1976D2] to-[#7B1FA2] bg-clip-text text-transparent">
+        <div className={`shrink-0 border-b border-gray-200/50 bg-gradient-to-br from-[#E3F2FD]/50 to-[#F3E5F5]/50 ${icons ? 'p-6 lg:px-3 lg:py-4' : 'p-6'}`}>
+          <div className={`flex items-center justify-between mb-2 ${icons ? 'lg:flex-col lg:gap-2 lg:mb-0' : ''}`}>
+            {icons && (
+              <button type="button" onClick={() => onModeChange?.('full')} aria-label="Expand sidebar" title="Expand sidebar"
+                className="hidden lg:flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#1976D2] to-[#7B1FA2] text-white font-bold">AS</button>
+            )}
+            <h1 className={`text-2xl font-bold bg-gradient-to-r from-[#1976D2] to-[#7B1FA2] bg-clip-text text-transparent ${icons ? 'lg:hidden' : ''}`}>
                Aniruddha Sen
             </h1>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setIsSidebarOpen(false)}
-              className="lg:hidden hover:bg-white/50"
-            >
-              <X className="h-5 w-5" />
-            </Button>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setIsSidebarOpen(false)}
+                className="lg:hidden hover:bg-white/50"
+              >
+                <X className="h-5 w-5" />
+              </Button>
+            </div>
           </div>
-          <p className="text-sm text-gray-600 font-medium">Molecular Biology Researcher</p>
+          <p className={`text-sm text-gray-600 font-medium ${icons ? 'lg:hidden' : ''}`}>Researcher</p>
         </div>
 
         {/* Navigation Items */}
-        <nav className="flex-1 overflow-y-auto p-4 space-y-1 h-[calc(100%-108px)]">
+        <nav className={`flex-1 min-h-0 overflow-y-auto space-y-1 ${icons ? 'p-4 lg:px-3' : 'p-4'}`}>
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;
@@ -129,7 +141,8 @@ export function Navigation() {
               <button
                 key={item.id}
                 onClick={() => scrollToSection(item.id)}
-                className={`w-full flex items-center gap-4 px-4 py-3.5 rounded-xl text-left transition-all duration-300 group relative overflow-hidden ${isActive
+                title={icons ? item.label : undefined}
+                className={`w-full flex items-center gap-4 px-4 py-3.5 rounded-xl text-left transition-all duration-300 group relative overflow-hidden ${icons ? 'lg:justify-center lg:px-2' : ''} ${isActive
                     ? 'text-white shadow-lg shadow-[#1976D2]/30'
                     : 'text-gray-700 hover:bg-[#E3F2FD]/50 hover:text-[#1976D2]'
                   }`}
@@ -149,13 +162,13 @@ export function Navigation() {
                 </div>
 
                 {/* Label */}
-                <span className="relative z-10 font-medium text-sm flex-1">
+                <span className={`relative z-10 font-medium text-sm flex-1 ${icons ? 'lg:hidden' : ''}`}>
                   {item.label}
                 </span>
 
                 {/* Active Indicator */}
                 {isActive && (
-                  <span className="relative z-10 w-2 h-2 rounded-full bg-white animate-pulse" />
+                  <span className={`relative z-10 w-2 h-2 rounded-full bg-white animate-pulse ${icons ? 'lg:hidden' : ''}`} />
                 )}
 
                 {/* Hover Effect Line */}
@@ -166,6 +179,22 @@ export function Navigation() {
             );
           })}
         </nav>
+
+        {/* Collapse control: pinned to the bottom so it never scrolls out of view (desktop only) */}
+        <div className={`hidden lg:block shrink-0 border-t border-gray-200/50 py-3 ${icons ? 'px-3' : 'px-4'}`}>
+          <button
+            type="button"
+            onClick={() => onModeChange?.(icons ? 'hidden' : 'icons')}
+            aria-label={icons ? 'Hide sidebar' : 'Collapse sidebar'}
+            title={icons ? 'Hide sidebar' : 'Collapse sidebar'}
+            className={`group w-full flex items-center gap-4 px-4 py-3.5 rounded-xl text-left text-gray-700 hover:bg-[#E3F2FD]/50 hover:text-[#1976D2] transition-all duration-300 ${icons ? 'justify-center px-2' : ''}`}
+          >
+            <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white/50 group-hover:bg-white group-hover:shadow-md transition-all duration-300">
+              {icons ? <ChevronsLeft className="w-5 h-5 text-[#1976D2]" /> : <ChevronLeft className="w-5 h-5 text-[#1976D2]" />}
+            </div>
+            {!icons && <span className="font-medium text-sm flex-1">Collapse</span>}
+          </button>
+        </div>
 
         {/* Sidebar Footer */}
         {/* <div className="min-h-[80px] p-4 border-t border-gray-200/50 bg-gradient-to-br from-[#E8F5E9]/50 to-[#E0F2F1]/50">

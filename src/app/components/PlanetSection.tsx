@@ -10,12 +10,28 @@ import { createAmbient } from '@/app/lib/ambient';
  * drift under a neighbouring card; the slider on the right zooms in / out from that fitted view.
  */
 const BLEED = 70; // svh above and below the section
-const BAND = (100 / (100 + 2 * BLEED)).toFixed(4);
+const OVERLAP = 8; // svh: the timeline below is pulled up over the section's bottom edge by this much
+// The section is one screen + OVERLAP tall, so when it is scrolled to the top of the window the timeline begins exactly at the
+// bottom of the screen and nothing of the neighbouring sections shows. The scene layer is shifted so the planet stays centred on screen.
+const BAND = (100 / (100 + 2 * BLEED + OVERLAP)).toFixed(4);
 
 export function PlanetSection() {
   const frame = React.useRef<HTMLIFrameElement>(null);
   const [zoom, setZoom] = React.useState(1);
   const [sound, setSound] = React.useState(false);
+  // Don't let the heavy 3D scene compete with the first paint of the page: start it once the page has
+  // loaded and the browser is idle, or as soon as the section gets within ~1.5 screens of the viewport.
+  const [mount, setMount] = React.useState(false);
+  const sectionRef = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    let idle = 0, timer = 0, done = false;
+    const go = () => { if (!done) { done = true; setMount(true); io.disconnect(); } };
+    const io = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) go(); }, { rootMargin: '150% 0px' });
+    if (sectionRef.current) io.observe(sectionRef.current);
+    const afterLoad = () => { timer = window.setTimeout(() => { idle = (window as any).requestIdleCallback ? (window as any).requestIdleCallback(go, { timeout: 4000 }) : window.setTimeout(go, 1500); }, 800); };
+    if (document.readyState === 'complete') afterLoad(); else window.addEventListener('load', afterLoad, { once: true });
+    return () => { done = true; io.disconnect(); window.clearTimeout(timer); window.removeEventListener('load', afterLoad); if (idle && (window as any).cancelIdleCallback) (window as any).cancelIdleCallback(idle); };
+  }, []);
   const ambient = React.useRef<ReturnType<typeof createAmbient> | null>(null);
   React.useEffect(() => () => ambient.current?.dispose(), []);
   const toggleSound = async () => {
@@ -30,20 +46,20 @@ export function PlanetSection() {
   React.useEffect(() => send(zoom), [zoom, send]);
 
   return (
-    <section id="social" className="relative h-[100svh]" aria-label="Social and research profiles">
-      <div className="absolute inset-x-0 z-0" style={{ top: `-${BLEED}svh`, bottom: `-${BLEED}svh` }}>
-        <iframe
+    <section id="social" ref={sectionRef} style={{ height: `${100 + OVERLAP}svh` }} className="relative" aria-label="Social and research profiles">
+      <div className="absolute inset-x-0 z-0" style={{ top: `-${BLEED + OVERLAP / 2}svh`, bottom: `-${BLEED - OVERLAP / 2}svh` }}>
+        {mount && <iframe
           ref={frame}
           title="Interactive planet of social and research profiles"
           src={`/planet/index.html?embed=1&band=${BAND}`}
           onLoad={() => send(zoom)}
           className="h-full w-full border-0 bg-transparent"
           allow="fullscreen"
-        />
+        />}
       </div>
 
       {/* minimal zoom control: a thin vertical slider and a reset — lives inside this section only */}
-      <div className="absolute right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-3 sm:right-5">
+      <div style={{ top: "50svh" }} className="absolute right-3 z-20 flex -translate-y-1/2 flex-col items-center gap-3 sm:right-5">
         <button
           type="button" aria-label={sound ? 'Turn ambient sound off' : 'Turn ambient sound on'} aria-pressed={sound} title={sound ? 'Sound off' : 'Ambient sound'}
           onClick={toggleSound}
