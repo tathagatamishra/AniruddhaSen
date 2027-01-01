@@ -1,6 +1,7 @@
 @import './fonts.css';
 @import './tailwind.css';
 @import './theme.css';
+@import './themes.css';
 
 /* minimal vertical zoom slider (planet section) */
 .planet-zoom { -webkit-appearance: none; appearance: none; width: 14px; background: transparent; }

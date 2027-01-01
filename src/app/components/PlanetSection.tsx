@@ -1,6 +1,7 @@
 import React from 'react';
 import { RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { createAmbient } from '@/app/lib/ambient';
+import { useSettings } from '@/app/lib/theme';
 
 /**
  * Interactive 3D planet (standalone Three.js page in /public/planet, embedded with ?embed=1).
@@ -22,6 +23,11 @@ export function PlanetSection() {
   // Don't let the heavy 3D scene compete with the first paint of the page: start it once the page has
   // loaded and the browser is idle, or as soon as the section gets within ~1.5 screens of the viewport.
   const [mount, setMount] = React.useState(false);
+  // the scene layer runs under the (glass) sidebar too; tell it how much of its left edge is covered so the planet stays centred on the content
+  const [pad, setPad] = React.useState(0);
+  const dark = useSettings().mode === 'dark';
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const srcInset = React.useMemo(() => pad, [mount]);   // only the value at mount goes in the URL (changing it would reload the scene); later changes use postMessage
   const sectionRef = React.useRef<HTMLElement>(null);
   React.useEffect(() => {
     let idle = 0, timer = 0, done = false;
@@ -34,6 +40,17 @@ export function PlanetSection() {
   }, []);
   const ambient = React.useRef<ReturnType<typeof createAmbient> | null>(null);
   React.useEffect(() => () => ambient.current?.dispose(), []);
+  // layout effect: the sidebar offset is known before the first paint, so the scene (and its loader) never starts in the wrong place and jumps
+  React.useLayoutEffect(() => {
+    const el = sectionRef.current; if (!el) return;
+    const measure = () => setPad(Math.max(0, Math.round(el.getBoundingClientRect().left)));
+    measure();
+    const ro = new ResizeObserver(measure); ro.observe(el);
+    window.addEventListener('resize', measure);
+    return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
+  React.useEffect(() => { frame.current?.contentWindow?.postMessage({ type: 'planet-inset', value: pad }, '*'); }, [pad, mount]);
+  React.useEffect(() => { frame.current?.contentWindow?.postMessage({ type: 'planet-dark', value: dark }, '*'); }, [dark, mount]);
   const toggleSound = async () => {
     ambient.current ??= createAmbient();
     if (ambient.current.playing) { ambient.current.stop(); setSound(false); }
@@ -47,13 +64,13 @@ export function PlanetSection() {
 
   return (
     <section id="social" ref={sectionRef} style={{ height: `${100 + OVERLAP}svh` }} className="relative" aria-label="Social and research profiles">
-      <div className="absolute inset-x-0 z-0" style={{ top: `-${BLEED + OVERLAP / 2}svh`, bottom: `-${BLEED - OVERLAP / 2}svh` }}>
+      <div className="absolute right-0 z-0" style={{ top: `-${BLEED + OVERLAP / 2}svh`, bottom: `-${BLEED - OVERLAP / 2}svh`, left: -pad }}>
         {mount && <iframe
           ref={frame}
           title="Interactive planet of social and research profiles"
-          src={`/planet/index.html?embed=1&band=${BAND}`}
-          onLoad={() => send(zoom)}
-          className="h-full w-full border-0 bg-transparent"
+          src={`/planet/index.html?embed=1&band=${BAND}&inset=${srcInset}&dark=${dark ? 1 : 0}`}
+          onLoad={() => { send(zoom); frame.current?.contentWindow?.postMessage({ type: 'planet-inset', value: pad }, '*'); }}
+          style={{ colorScheme: "light" }} className="h-full w-full border-0 bg-transparent"
           allow="fullscreen"
         />}
       </div>

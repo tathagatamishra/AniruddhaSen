@@ -16,8 +16,8 @@ import { ArrowUp, Menu } from 'lucide-react';
 function App() {
   const [showScrollTop, setShowScrollTop] = React.useState(false);
   const [sidebarMode, setSidebarMode] = React.useState<SidebarMode>('full');
-  const padL = sidebarMode === 'full' ? 'lg:pl-72' : sidebarMode === 'icons' ? 'lg:pl-[5.5rem]' : 'lg:pl-0';
-  const marL = sidebarMode === 'full' ? 'lg:ml-72' : sidebarMode === 'icons' ? 'lg:ml-[5.5rem]' : 'lg:ml-0';
+  const padL = sidebarMode === 'full' ? 'lg:pl-72' : sidebarMode === 'icons' ? 'lg:pl-[6.5rem]' : 'lg:pl-0';
+  const marL = sidebarMode === 'full' ? 'lg:ml-72' : sidebarMode === 'icons' ? 'lg:ml-[6.5rem]' : 'lg:ml-0';
 
   React.useEffect(() => {
     const handleScroll = () => {
@@ -101,7 +101,7 @@ function App() {
       {sidebarMode === 'hidden' && (
         <button
           onClick={() => setSidebarMode('full')}
-          className="hidden lg:flex fixed bottom-8 left-8 w-12 h-12 bg-gradient-to-br from-[#1976D2] to-[#7B1FA2] text-white rounded-full shadow-lg hover:shadow-xl transition-all items-center justify-center z-50"
+          data-glass className="hidden lg:flex fixed bottom-8 left-8 w-12 h-12 bg-gradient-to-br from-[#1976D2] to-[#7B1FA2] text-white rounded-full shadow-lg hover:shadow-xl transition-all items-center justify-center z-50"
           aria-label="Show sidebar"
           title="Show sidebar"
         >
@@ -113,7 +113,7 @@ function App() {
       {showScrollTop && (
         <button
           onClick={scrollToTop}
-          className="fixed bottom-8 right-8 w-12 h-12 bg-gradient-to-br from-[#1976D2] to-[#7B1FA2] text-white rounded-full shadow-lg hover:shadow-xl transition-all flex items-center justify-center z-40 hover:scale-110"
+          data-glass className="fixed bottom-8 right-8 w-12 h-12 bg-gradient-to-br from-[#1976D2] to-[#7B1FA2] text-white rounded-full shadow-lg hover:shadow-xl transition-all flex items-center justify-center z-40 hover:scale-110"
           aria-label="Scroll to top"
         >
           <ArrowUp className="w-6 h-6" />

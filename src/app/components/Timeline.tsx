@@ -122,11 +122,6 @@ export function Timeline() {
 
             return (
               <div key={index} className="relative group">
-                {/* Connecting Line */}
-                {index !== events.length - 1 && (
-                  <div className="absolute left-8 top-24 w-0.5 h-full bg-gradient-to-b from-gray-300 to-transparent -z-10 hidden md:block" />
-                )}
-
                 <Card className={`overflow-hidden border-0 shadow-lg hover:shadow-2xl transition-all duration-500 transform hover:-translate-y-2`}>
                   <div className={`h-1.5 bg-gradient-to-r ${event.color}`} />
                   
