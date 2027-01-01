@@ -75,6 +75,12 @@
 
   /* ---- debug panel ---- */
   html:has(body.embed), body.embed { background:transparent; }
+  body.embed #home { display:none !important; }
+  /* embed: the sky is sized from the interactive band (one section tall) so the dark glow runs well past the neighbouring sections; --band is set from JS */
+  body.embed .fog .core  { width:calc(var(--band,900px)*2.3); height:calc(var(--band,900px)*2.3); background-image: radial-gradient(circle closest-side at 50% 50%, rgba(4,12,36,1) 0%, rgba(7,22,60,.97) 28%, rgba(14,44,104,.78) 50%, rgba(34,82,166,.36) 72%, rgba(120,160,220,.10) 88%, rgba(255,255,255,0) 100%); }
+  body.embed .fog .wisp1 { width:calc(var(--band,900px)*2.2); height:calc(var(--band,900px)*1.5); }
+  body.embed .fog .wisp2 { width:calc(var(--band,900px)*1.8); height:calc(var(--band,900px)*1.8); }
+  body.embed .fog .wisp3 { width:calc(var(--band,900px)*1.3); height:calc(var(--band,900px)*1.3); }
   body.embed .title, body.embed .profiles, body.embed .sunlabel, body.embed .ui .pill:first-child, body.embed #spin, body.embed #reseed { display:none !important; }
   body.embed .ui { bottom:14px; }
   body.embed #card { width:360px; }
@@ -227,12 +233,15 @@ const EMBED = new URLSearchParams(location.search).has('embed'); if (EMBED) docu
 let LAYOUT = new URLSearchParams(location.search).get('layout') || localStorage.getItem('planetLayout') || 'right';     // 'right' = planet cropped on the right, text on the left; 'left' = the opposite; 'center'
 let shiftPx = 0;
 const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 400);
-const HOME_DIST = 19;
+let HOME_DIST = 19;
+const BAND = EMBED_BAND();            // embed: fraction of the canvas height that is the clickable section (the rest sits under neighbouring sections)
+function EMBED_BAND(){ const q = new URLSearchParams(location.search); return q.has('embed') ? (parseFloat(q.get('band')) || 1) : 0; }
+let zoomMul = 1;                      // set by the site's zoom slider (postMessage {type:'planet-zoom', value}) — 1 = whole system fits the band
 camera.position.set(0, 8, 17);
 
 const controls = new OrbitControls(camera, canvas); if (EMBED) controls.enableZoom = false;
 controls.enableDamping = true; controls.dampingFactor = 0.07; controls.enablePan = false;
-controls.minDistance = .8; controls.maxDistance = 50; controls.rotateSpeed = 0.6;
+controls.minDistance = .8; controls.maxDistance = 140; controls.rotateSpeed = 0.6;
 let userAuto = !reduceMotion;
 controls.autoRotate = userAuto; controls.autoRotateSpeed = P.autoSpeed;
 
@@ -1312,16 +1321,31 @@ const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pick3D(ev){ const r = canvas.getBoundingClientRect(); ndc.set(((ev.clientX - r.left)/r.width)*2-1, -((ev.clientY - r.top)/r.height)*2+1); ray.setFromCamera(ndc, camera);
   const hit = ray.intersectObjects(picks, false)[0]; return hit ? hit.object.userData.idx : -1; }
 let down = null;
+/* TOUCH (embed only): the page must keep scrolling under the thumb. The canvas stays touch-action:auto; a gesture only rotates the system when
+   it STARTS on the main planet (touchmove is then cancelled so the page doesn't scroll); anywhere else the controls are switched off for that gesture. */
+let touchBlock = false, touchGrab = false;
+if (EMBED && matchMedia('(pointer:coarse)').matches) {
+  canvas.style.touchAction = 'auto';
+  canvas.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') return;
+    const r = canvas.getBoundingClientRect(); ndc.set(((e.clientX - r.left)/r.width)*2-1, -((e.clientY - r.top)/r.height)*2+1); ray.setFromCamera(ndc, camera);
+    touchGrab = focusIdx < 0 && ray.ray.intersectsSphere(new THREE.Sphere(new V3(0,0,0), HERO.R*1.1)); touchBlock = !touchGrab; }, { capture:true });
+  const endTouch = () => { touchBlock = false; touchGrab = false; };
+  canvas.addEventListener('pointerup', endTouch, { capture:true }); canvas.addEventListener('pointercancel', endTouch, { capture:true });
+  canvas.addEventListener('touchmove', e => { if (touchGrab && e.cancelable) e.preventDefault(); }, { passive:false });
+}
 canvas.addEventListener('wheel', e => { if (EMBED) controls.enableZoom = e.ctrlKey || e.metaKey || heroZoom; }, { capture:true });
 canvas.addEventListener('pointerdown', e => { down = { x:e.clientX, y:e.clientY }; canvas.classList.add('drag'); aligning = false; });
 addEventListener('pointerup', e => { canvas.classList.remove('drag');
   if (down && e.target === canvas && Math.hypot(e.clientX-down.x, e.clientY-down.y) < 5) { const i = pick3D(e);
     if (focusIdx >= 0) { const pf = PLANETS[focusIdx], wp = new V3(); pf.holder.getWorldPosition(wp); if (!(i === focusIdx && ray.ray.intersectsSphere(new THREE.Sphere(wp, pf.def.R*1.08)))) goHome(); }                                         // a moon is isolated: click anywhere else = back to overview
-    else if (i >= 0) flyTo(i); else if (heroHit()) { heroZoom = true; zoomTo = HERO.R*2.7; } else if (heroZoom) goHome(); }
+    else if (i >= 0) flyTo(i); else if (heroHit()) { heroZoom = true; zoomTo = BAND ? bandDist(HERO.R, .85) : HERO.R*2.7; } else if (heroZoom) goHome(); }
   down = null; });
 canvas.addEventListener('pointermove', e => { if (down || e.buttons || focusIdx >= 0) return; const i = pick3D(e); canvas.classList.toggle('link', i >= 0);
+  if (EMBED) return;                                   // on the site a moon opens its card on CLICK only (hover used to pop cards open everywhere)
   if (i >= 0) { clearTimeout(hideTimer); hoverIdx = i; } else if (hoverIdx >= 0) scheduleClear(); });
 function unpin(){ pinnedIdx = -1; hoverIdx = -1; }
+// distance at which a body of radius r fills `frac` of the clickable band (embed) — the canvas is much taller than the visible section
+const bandDist = (r, frac) => r*1.15/(frac*BAND*Math.tan(camera.fov*Math.PI/360));
 function goHome(){ unpin(); focusIdx = -1; heroZoom = false; zoomTo = HOME_DIST; }
 const heroHit = () => ray.ray.intersectsSphere(new THREE.Sphere(new V3(0,0,0), HERO.R*1.03));
 addEventListener('keydown', e => { if (e.key === 'Escape') goHome(); if (e.key.toLowerCase() === 'd' && !/input|select|textarea/i.test(e.target.tagName)) toggleDebug(); });
@@ -1330,17 +1354,17 @@ $('home').addEventListener('click', goHome);
 const nav = $('profiles'), labelsEl = $('labels'), navBtns = [], labelEls = [];
 PROFILES.forEach((p, i) => {
   const b = document.createElement('button'); b.style.setProperty('--c', p.c1); b.innerHTML = `<i style="background:linear-gradient(135deg,${p.c1},${p.c2})"></i>${esc(p.name)}`;
-  b.addEventListener('click', () => flyTo(i)); b.addEventListener('mouseenter', () => { if (pinnedIdx < 0) hoverIdx = i; }); b.addEventListener('mouseleave', () => { if (pinnedIdx < 0) scheduleClear(); });
+  b.addEventListener('click', () => flyTo(i)); b.addEventListener('mouseenter', () => { if (!EMBED && pinnedIdx < 0) hoverIdx = i; }); b.addEventListener('mouseleave', () => { if (pinnedIdx < 0) scheduleClear(); });
   nav.appendChild(b); navBtns.push(b);
   const l = document.createElement('button'); l.className = 'plabel'; l.style.setProperty('--c', p.c1); l.innerHTML = `<i style="background:linear-gradient(135deg,${p.c1},${p.c2})"></i>${esc(p.name)}`;
-  l.addEventListener('click', () => { if (pinnedIdx === i) unpin(); else flyTo(i); }); l.addEventListener('mouseenter', () => { clearTimeout(hideTimer); if (pinnedIdx < 0) hoverIdx = i; }); l.addEventListener('mouseleave', () => { if (pinnedIdx < 0) scheduleClear(); });
+  l.addEventListener('click', () => { if (pinnedIdx === i) unpin(); else flyTo(i); }); l.addEventListener('mouseenter', () => { if (EMBED) return; clearTimeout(hideTimer); if (pinnedIdx < 0) hoverIdx = i; }); l.addEventListener('mouseleave', () => { if (pinnedIdx < 0) scheduleClear(); });
   labelsEl.appendChild(l); labelEls.push(l);
 });
 let aligning = false;
-function flyTo(i){ pinnedIdx = i; hoverIdx = i; focusIdx = i; zoomTo = PROFILES[i].R * (EMBED && layoutActive() ? 3.6 : 3.9); aligning = true; upgradeTexture(PLANETS[i]); }
+function flyTo(i){ pinnedIdx = i; hoverIdx = i; focusIdx = i; zoomTo = BAND ? bandDist(PROFILES[i].R, .5) : PROFILES[i].R * (EMBED && layoutActive() ? 3.6 : 3.9); aligning = true; upgradeTexture(PLANETS[i]); }
 
 const _wp = new V3(), _sp = new V3();
-const layoutActive = () => EMBED && LAYOUT !== 'center' && innerWidth/innerHeight > .9;
+const layoutActive = () => EMBED && LAYOUT !== 'center' && innerWidth/(innerHeight*(BAND||1)) > .9;
 function placeCard(){
   const i = activeIdx(); if (i < 0) { card.classList.remove('show'); shownIdx = -1; return; }
   fillCard(i); const pl = PLANETS[i]; pl.holder.getWorldPosition(_wp);
@@ -1498,7 +1522,26 @@ function rebuildLife(){ const t0 = performance.now(); for (const pl of PLANETS) 
 const spinBtn = $('spin'); spinBtn.setAttribute('aria-pressed', String(userAuto));
 spinBtn.addEventListener('click', () => { userAuto = !userAuto; spinBtn.setAttribute('aria-pressed', String(userAuto)); });
 $('reseed').addEventListener('click', () => { P.seedSalt = (P.seedSalt*48271 + 12345 + (Math.random()*1e6|0)) % 100003; rebuildAll(); });
-function resize(){ const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w/h; camera.fov = w/h < 1 ? 52 : 35; camera.updateProjectionMatrix(); }
+const _fv = new THREE.Vector3(), _fc = new THREE.PerspectiveCamera();
+function fitSystem(){                                   // embed: smallest camera distance at which every orbit (plus moon size) stays inside the clickable band and the canvas width
+  if (!BAND) return;
+  const dir = camera.position.clone().sub(controls.target).normalize(), lim = BAND*.9, limX = .97;
+  _fc.fov = camera.fov; _fc.aspect = camera.aspect; _fc.near = .05; _fc.far = 400; _fc.updateProjectionMatrix();
+  const rings = PLANETS.filter(p => !p.def.hero && p.ring);
+  rings.forEach(p => p.ring.updateWorldMatrix(true, false));
+  const ok = d => { _fc.position.copy(controls.target).addScaledVector(dir, d); _fc.lookAt(controls.target); _fc.updateMatrixWorld(true);
+    for (const p of rings) { const a = p.ring.geometry.attributes.position, m = p.def.R*1.3/(d*Math.tan(camera.fov*Math.PI/360));
+      for (let i = 0; i < a.count; i += 2) { _fv.fromBufferAttribute(a, i).applyMatrix4(p.ring.matrixWorld).project(_fc); if (Math.abs(_fv.y) + m > lim || Math.abs(_fv.x) + m > limX) return false; } }
+    return true; };
+  let lo = 6, hi = 150; for (let i = 0; i < 24; i++) { const mid = (lo + hi)/2; ok(mid) ? hi = mid : lo = mid; }
+  if (!rings.length || hi < 12) return;                 // scene not laid out yet — try again after the first build
+  HOME_DIST = hi / zoomMul;
+  document.documentElement.style.setProperty('--band', (innerHeight*BAND) + 'px');
+  if (!fitSystem.done) { fitSystem.done = true; camera.position.copy(controls.target).addScaledVector(dir, HOME_DIST); }
+  else if (focusIdx < 0 && !heroZoom) zoomTo = HOME_DIST;
+}
+addEventListener('message', e => { const d = e.data; if (d && d.type === 'planet-reset') { zoomMul = 1; goHome(); fitSystem(); return; } if (d && d.type === 'planet-zoom' && isFinite(d.value)) { zoomMul = Math.min(3, Math.max(.4, +d.value)); fitSystem(); } });
+function resize(){ const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w/h; camera.fov = w/h < 1 ? 52 : 35; camera.updateProjectionMatrix(); if (typeof PLANETS !== 'undefined' && PLANETS.length) fitSystem(); }
 addEventListener('resize', resize); resize();
 
 const _bq = new THREE.Quaternion(), _bm = new THREE.Matrix4(), _dax = new V3(.3,.9,.2).normalize();
@@ -1540,7 +1583,7 @@ function frame(){
     _off.lerp(_goal, kk*.7).normalize(); camera.position.copy(controls.target).addScaledVector(_off, len); if (_off.dot(_goal) > .9995) aligning = false;
   }
   orbitK.value = smooth(2, 12, camera.position.distanceTo(controls.target));         // rings fade out when you zoom in on a planet
-  controls.minDistance = focusIdx < 0 ? HERO.R*1.12 : 1.0; controls.enabled = focusIdx < 0;     // no orbiting while a moon is isolated (you would see the big planet swing behind the glass)
+  controls.minDistance = focusIdx < 0 ? HERO.R*1.12 : 1.0; controls.enabled = focusIdx < 0 && !touchBlock;     // no orbiting while a moon is isolated (you would see the big planet swing behind the glass)
   controls.autoRotate = userAuto && focusIdx < 0 && act < 0;
   controls.update(); placeCard(); placeLabels();
   gpuPoll(); gpuBegin(); renderer.render(scene, camera); gpuEnd();
@@ -1557,7 +1600,7 @@ function frame(){
   }
   PROFILES.forEach((def, i) => createPlanet(def, i));
   createPlanet(HERO, PROFILES.length);                 // the main planet lives at the end of the list
-  await rebuildAll();
+  await rebuildAll(); fitSystem();
   window.__dbg = { PLANETS, renderer, scene, camera, cloudUniforms, controls };
   renderer.setAnimationLoop(frame);
 })();

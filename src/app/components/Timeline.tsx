@@ -110,8 +110,8 @@ export function Timeline() {
     <section id="timeline" className="min-h-screen py-16 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto">
         <div className="text-center mb-16">
-          <h2 className="text-4xl font-bold text-gray-900 mb-4">My Timeline</h2>
-          <p className="text-lg text-gray-700">
+          <h2 className="text-4xl font-bold text-white mb-4 [text-shadow:0_2px_14px_rgba(4,12,36,0.85)]">My Timeline</h2>
+          <p className="text-lg text-blue-50 [text-shadow:0_1px_10px_rgba(4,12,36,0.85)]">
             A journey through my academic and professional milestones
           </p>
         </div>

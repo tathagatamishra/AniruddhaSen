@@ -72,7 +72,7 @@ export function Navigation() {
   return (
     <>
       {/* Mobile Header */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 z-50 bg-white/30 backdrop-blur-xl border-b border-gray-200/50 shadow-lg">
+      <div className="lg:hidden fixed top-0 left-0 right-0 z-50 bg-white/75 backdrop-blur-xl backdrop-saturate-150 border-b border-gray-200/50 shadow-lg">
         <div className="flex items-center justify-between px-4 py-4">
           <h1 className="text-xl font-bold bg-gradient-to-r from-[#1976D2] to-[#7B1FA2] bg-clip-text text-transparent">
              Aniruddha Sen

@@ -37,7 +37,7 @@ function App() {
       <main className="lg:pl-72 pt-16 lg:pt-0">
         <div className="relative z-10"><PersonalDetails /></div>
         <PlanetSection />
-        <div className="relative z-10"><Timeline /></div>
+        <div className="relative z-10 -mt-[8svh]"><Timeline /></div>
         <ResearchScores />
         <AcademicExperience />
         <Qualifications />
