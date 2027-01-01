@@ -246,7 +246,8 @@ let LAYOUT = new URLSearchParams(location.search).get('layout') || localStorage.
 let shiftPx = 0;
 const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 400);
 let INSET = Math.max(0, +(new URLSearchParams(location.search).get('inset') || 0)); document.documentElement.style.setProperty('--inset', INSET + 'px');   // embed: px of the left edge that sits under the site's sidebar
-const LOWV = (matchMedia('(pointer:coarse)').matches || innerWidth < 700) ? .55 : 1;   // phones get an even smaller prop budget
+const MOBILE = matchMedia('(pointer:coarse)').matches || innerWidth < 700;
+const LOWV = MOBILE ? .45 : 1;   // phones get a smaller prop budget (fewer props, same models: nothing gets blurrier)
 let HOME_DIST = 19;
 const BAND = EMBED_BAND();            // embed: fraction of the canvas height that is the clickable section (the rest sits under neighbouring sections)
 function EMBED_BAND(){ const q = new URLSearchParams(location.search); return q.has('embed') ? (parseFloat(q.get('band')) || 1) : 0; }
@@ -847,7 +848,7 @@ const systemRoot = new THREE.Group(); scene.add(systemRoot);
 const atmoMat = (col) => new THREE.ShaderMaterial({ side:THREE.BackSide, transparent:true, depthWrite:false, uniforms:{ uK:{value:1}, uCol:{value:new THREE.Color(col)} },
   vertexShader:'varying vec3 vN; void main(){ vN=normalize(normalMatrix*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader:'uniform float uK; uniform vec3 uCol; varying vec3 vN; void main(){ float d=clamp(-vN.z*2.3,0.0,1.0); float i=pow(d,2.2)*0.8*uK; gl_FragColor=vec4(uCol,i); }' });
-const atmoGeo = new THREE.SphereGeometry(1.13, 24, 16);
+const atmoGeo = new THREE.SphereGeometry(1.13, MOBILE ? 16 : 24, MOBILE ? 10 : 16);
 
 const PLANETS = [];
 const orbitK = { value:1 };                            // shared fade (zoom distance + slider)
@@ -953,7 +954,7 @@ function buildGlass(def){
   const coinG = new THREE.CylinderGeometry(.56,.56,.07,24,1).rotateX(Math.PI/2);
   const side = new THREE.MeshBasicMaterial({ color:new THREE.Color(def.c2) }), face = new THREE.MeshBasicMaterial({ map:tex });
   const coin = new THREE.Mesh(coinG, [side, face, face]); const logo = new THREE.Group(); logo.add(coin); grp.add(logo); grp.userData.logo = logo;
-  const sg = new THREE.SphereGeometry(1, 24, 16);
+  const sg = new THREE.SphereGeometry(1, MOBILE ? 18 : 24, MOBILE ? 12 : 16);
   const back = new THREE.Mesh(sg, glassMat(true, def.c1)), front = new THREE.Mesh(sg, glassMat(false, def.c1)); back.renderOrder = 6; front.renderOrder = 7;
   back.userData.kind = front.userData.kind = 'glass'; grp.add(front);
   return grp;
@@ -983,7 +984,7 @@ function logoRingTexture(){
 function buildLogoPlanet(def){
   const grp = new THREE.Group(); grp.userData.logo = true;
   const tex = logoPlanetTexture();
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(.86, 24, 16), new THREE.MeshPhongMaterial({ map:tex, specular:new THREE.Color(0x9fb0c8), shininess:60, emissive:new THREE.Color(0x06163a), emissiveIntensity:.6 }));
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(.86, MOBILE ? 18 : 24, MOBILE ? 12 : 16), new THREE.MeshPhongMaterial({ map:tex, specular:new THREE.Color(0x9fb0c8), shininess:60, emissive:new THREE.Color(0x06163a), emissiveIntensity:.6 }));
   const ring = new THREE.Mesh(new THREE.RingGeometry(1.05, 1.7, 40), new THREE.MeshBasicMaterial({ map:logoRingTexture(), transparent:true, side:THREE.DoubleSide, depthWrite:false, blending:THREE.AdditiveBlending }));
   const ringG = new THREE.Group(); ring.rotation.x = -Math.PI/2; ringG.add(ring); ringG.rotation.set(.32, 0, -.42);
   grp.add(ball, ringG); return grp;
@@ -1002,7 +1003,7 @@ function buildTerrain(pl){
   const S = def.hero ? 128 : 96;        // fast first paint; the hero is upgraded to 1024 in the background (upgradeTexture)
   pl.field = def.hero ? makeField({ ...def, seed }, PRESETS[P.preset] || def.env) : moonField(def.style, seed);
   const mat = planetMaterial(paintPlanetCube(pl.field, S), pl.field.glow || 0, def.faceted, def.hero);
-  const mesh = new THREE.Mesh(planetGeometry(pl.field, deferExtras ? (def.hero ? 8 : 5) : (def.hero ? 12 : 6)), mat); mesh.userData.coarse = deferExtras; mesh.userData.kind = 'terrain'; if (def.sq) mesh.scale.set(...def.sq); pl.spin.add(mesh); pl.terrain = mesh;
+  const mesh = new THREE.Mesh(planetGeometry(pl.field, deferExtras ? (def.hero ? 7 : 4) : (def.hero ? (MOBILE ? 10 : 12) : (MOBILE ? 5 : 6))), mat); mesh.userData.coarse = deferExtras; mesh.userData.kind = 'terrain'; if (def.sq) mesh.scale.set(...def.sq); pl.spin.add(mesh); pl.terrain = mesh;
   texBytes['planet ' + def.name] = 6*S*S*4*1.33;
   if (def.hero && !deferExtras) addCloudShell(pl);
 }
@@ -1013,7 +1014,7 @@ function placeholderBall(pl){                 // an untextured flat-colour ball:
 }
 function refineGeometry(pl){                  // swap the coarse first mesh for the full-detail one
   const t = pl.terrain; if (!t || !t.userData.coarse || !pl.field) return;
-  const old = t.geometry; t.geometry = planetGeometry(pl.field, pl.def.hero ? 12 : 6); t.userData.coarse = false; old.dispose();
+  const old = t.geometry; t.geometry = planetGeometry(pl.field, pl.def.hero ? (MOBILE ? 10 : 12) : (MOBILE ? 5 : 6)); t.userData.coarse = false; old.dispose();
 }
 function addCloudShell(pl){
   if (pl.cloud) return;                       // the ONE volumetric cloud shell (ray-marched; see the CLOUDS section)
