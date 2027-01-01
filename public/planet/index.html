@@ -212,7 +212,7 @@ const P = {                        // live parameters (the debug panel edits the
   preset:'Hero: Earth-like', seedSalt:0,
   timeScale:1, spin:1, autoSpeed:0.5,
   vegetation:1, wildlife:1,
-  clouds:6, cloudDensity:0.72, cloudOpacity:0.92,
+  clouds:2.5, cloudDensity:0.72, cloudOpacity:0.85,
   fog:1, stars:1400, atmosphere:1, wireframe:false, orbits:true,
 };
 
@@ -233,6 +233,7 @@ const EMBED = new URLSearchParams(location.search).has('embed'); if (EMBED) docu
 let LAYOUT = new URLSearchParams(location.search).get('layout') || localStorage.getItem('planetLayout') || 'right';     // 'right' = planet cropped on the right, text on the left; 'left' = the opposite; 'center'
 let shiftPx = 0;
 const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 400);
+const LOWV = (matchMedia('(pointer:coarse)').matches || innerWidth < 700) ? .55 : 1;   // phones get an even smaller prop budget
 let HOME_DIST = 19;
 const BAND = EMBED_BAND();            // embed: fraction of the canvas height that is the clickable section (the rest sits under neighbouring sections)
 function EMBED_BAND(){ const q = new URLSearchParams(location.search); return q.has('embed') ? (parseFloat(q.get('band')) || 1) : 0; }
@@ -499,9 +500,12 @@ const cloudMatFront = () => new THREE.ShaderMaterial({
     float dens(vec3 p){
       float r=length(p), h=(r-uRin)/(uRout-uRin); if(h<0.||h>1.) return 0.;
       vec3 q=uDrift*p;
-      vec4 lo=texture(uVol,q*.85);                                   // big billows
       float cov=mix(.78,.38,uCover);                                  // coverage slider -> threshold
-      float shape=lo.r + .18*(texture(uVol,q*.33+.5).r-.5);           // very low-frequency weather map
+      float wx=texture(uVol,q*.33+.5).r;                              // very low-frequency weather map
+      float sz=smoothstep(.36,.64,texture(uVol,q*.21+.2).r);          // where banks are big vs. small, spread evenly in every direction (no stretching)
+      float big=texture(uVol,q*.52).r, sml=texture(uVol,q*1.15).r;
+      float shape=mix(sml, big, sz) + .18*(wx-.5);
+      cov+=(.5-wx)*.16-.05 + (1.-sz)*.03;                             // small puffs get a slightly higher threshold so they stay few
       float grad=smoothstep(0.,.22,h)*(1.-smoothstep(.35,1.,h))*mix(.75,1.15,shape);   // flat base, rounded top
       float d=smoothstep(cov,cov+.22,shape)*grad;
       if(d<=0.) return 0.;
@@ -814,7 +818,7 @@ function ringTexture(col){
   const t = new THREE.DataTexture(d, W, 1, THREE.RGBAFormat); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
 }
 function ringMesh(col){
-  const inner = 1.45, outer = 2.2, g = new THREE.RingGeometry(inner, outer, 72, 1), p = g.attributes.position, uv = g.attributes.uv;
+  const inner = 1.45, outer = 2.2, g = new THREE.RingGeometry(inner, outer, 40, 1), p = g.attributes.position, uv = g.attributes.uv;
   for (let i = 0; i < p.count; i++) uv.setXY(i, (Math.hypot(p.getX(i), p.getY(i)) - inner)/(outer-inner), .5);
   g.rotateX(-Math.PI/2);
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map:ringTexture(col), transparent:true, side:THREE.DoubleSide, depthWrite:false })); m.userData.kind = 'ring'; return m;
@@ -830,7 +834,7 @@ const systemRoot = new THREE.Group(); scene.add(systemRoot);
 const atmoMat = (col) => new THREE.ShaderMaterial({ side:THREE.BackSide, transparent:true, depthWrite:false, uniforms:{ uK:{value:1}, uCol:{value:new THREE.Color(col)} },
   vertexShader:'varying vec3 vN; void main(){ vN=normalize(normalMatrix*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader:'uniform float uK; uniform vec3 uCol; varying vec3 vN; void main(){ float d=clamp(-vN.z*2.3,0.0,1.0); float i=pow(d,2.2)*0.8*uK; gl_FragColor=vec4(uCol,i); }' });
-const atmoGeo = new THREE.SphereGeometry(1.13, 48, 32);
+const atmoGeo = new THREE.SphereGeometry(1.13, 24, 16);
 
 const PLANETS = [];
 const orbitK = { value:1 };                            // shared fade (zoom distance + slider)
@@ -846,7 +850,7 @@ function orbitLine(a, b){                             // a hairline (1px) ellips
 const picks = [];
 const idxSeed = (pl, li) => pl.idx*3.7 + li*11.3;
 
-const atmoGeoLow = new THREE.SphereGeometry(1.13, 28, 18);
+const atmoGeoLow = new THREE.SphereGeometry(1.13, 14, 9);
 function createPlanet(def, idx){
   const pivot = new THREE.Group(); pivot.rotation.set(def.tiltX, def.tiltY || 0, def.tiltZ); systemRoot.add(pivot);
   const ring = orbitLine(Math.max(.1,def.orbit)*(def.ex || 1), Math.max(.1,def.orbit)); ring.visible = !def.hero; pivot.add(ring);
@@ -856,7 +860,7 @@ function createPlanet(def, idx){
   const cloudsG = new THREE.Group(); body.add(cloudsG);
   const atmo = new THREE.Mesh(def.hero ? atmoGeo : atmoGeoLow, atmoMat(def.hero ? def.c1 : def.c)); if (def.hero) atmo.material.uniforms.uCol.value.lerp(new THREE.Color(0x9cc6ff), .55); body.add(atmo);
   if (def.ring) { const rm = ringMesh(def.ringCol || [226,208,178]); rm.rotation.z = .42; rm.rotation.x = .25; body.add(rm); }
-  let pick = null; if (!def.hero) { pick = new THREE.Mesh(new THREE.SphereGeometry(def.R*1.4, 16, 12), new THREE.MeshBasicMaterial()); pick.material.visible = false; pick.userData.idx = idx; holder.add(pick); picks.push(pick); }
+  let pick = null; if (!def.hero) { pick = new THREE.Mesh(new THREE.SphereGeometry(def.R*1.4, 10, 7), new THREE.MeshBasicMaterial()); pick.material.visible = false; pick.userData.idx = idx; holder.add(pick); picks.push(pick); }
   const pl = { def, idx, pivot, ring, holder, body, spin, cloudsG, atmo, pick, angle:def.phase0, near:false, glow:1, cloud:null, cloudRot:0, life:null, actors:[], birds:[], eco:{}, terrain:null, updateLife:null };
   PLANETS.push(pl); return pl;
 }
@@ -877,11 +881,14 @@ const glassMat = (back, tint) => new THREE.ShaderMaterial({
   transparent:true, depthWrite:false, side:THREE.FrontSide,
   blending:THREE.CustomBlending, blendEquation:THREE.AddEquation, blendSrc:THREE.OneFactor, blendDst:THREE.OneMinusSrcAlphaFactor, blendSrcAlpha:THREE.OneFactor, blendDstAlpha:THREE.OneMinusSrcAlphaFactor,
   uniforms:{ uL:glassL, uTint:{ value:new THREE.Color(tint) } },
-  vertexShader:`varying vec3 vN, vV; void main(){ vec4 mv=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vV=-mv.xyz; gl_Position=projectionMatrix*mv; }`,
+  vertexShader:`varying vec3 vN, vV, vO; void main(){ vO=normalize(position); vec4 mv=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vV=-mv.xyz; gl_Position=projectionMatrix*mv; }`,
   // THICK-WALLED hollow glass ball, traced analytically per pixel on the unit sphere (outer R=1, inner R=RI):
   // air -> glass (Snell) -> inner wall glass -> air (Snell + Fresnel + total internal reflection) -> across the hollow -> far inner wall air -> glass -> far outer wall glass -> air.
   // Path length inside the glass gives Beer-Lambert tint; the exit ray is bent differently per colour channel (dispersion).
-  fragmentShader:`uniform vec3 uL,uTint; varying vec3 vN,vV;
+  fragmentShader:`uniform vec3 uL,uTint; varying vec3 vN,vV,vO;
+    float h3(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+    float vn(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);
+      return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x), mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y), mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x), mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }
     vec3 env(vec3 d){
       vec3 L=normalize(uL);
       vec3 c=mix(vec3(.16,.22,.36), vec3(.62,.78,1.), pow(clamp(d.y*.5+.5,0.,1.),1.3));
@@ -895,8 +902,14 @@ const glassMat = (back, tint) => new THREE.ShaderMaterial({
     }
     vec3 rf(vec3 I, vec3 N, float eta){ vec3 r=refract(I,N,eta); return dot(r,r)<.001 ? reflect(I,N) : r; }
     void main(){
-      const float RI=.78;
+      const float RI=.86;                                                       // thinner wall than before (was .78)
       vec3 I=-normalize(vV), N1=normalize(vN), L=normalize(uL);
+      // surface imperfections: gentle waviness in the normal, a few fine scratches and tiny seeds/specks in the glass
+      vec3 wob=vec3(vn(vO*9.+1.), vn(vO*9.+5.), vn(vO*9.+9.))-.5;
+      N1=normalize(N1 + wob*.07 + (vec3(vn(vO*31.), vn(vO*31.+3.), vn(vO*31.+7.))-.5)*.025);
+      float scr=smoothstep(.93,1., sin(dot(vO,normalize(vec3(.6,.3,.7)))*46.+vn(vO*3.)*7.)*.5+.5) * smoothstep(.55,.8,vn(vO*5.+2.))
+              + smoothstep(.95,1., sin(dot(vO,normalize(vec3(-.4,.8,.2)))*58.+vn(vO*4.+6.)*6.)*.5+.5) * smoothstep(.6,.85,vn(vO*6.+8.));
+      float speck=smoothstep(.93,.99,vn(vO*44.+4.));
       float c1=clamp(dot(N1,-I),0.,1.), sinT=sqrt(1.-c1*c1), F=.04+.96*pow(1.-c1,5.);
       vec3 refl=env(reflect(I,N1));
       vec3 T1=rf(I,N1,1./1.5);
@@ -912,19 +925,22 @@ const glassMat = (back, tint) => new THREE.ShaderMaterial({
       vec3 sigma=vec3(.3)+(vec3(1.)-uTint)*1.0;
       vec3 Tc=exp(-sigma*(t1+s3)*1.4);
       float rimw=smoothstep(.28,.96,sinT);
+      float frost=smoothstep(.5,1.,sinT)*(.55+.45*vn(vO*14.));                  // very light frosting that only builds up toward the edge
+      ex=mix(ex, env(T3)*.85+uTint*.12, frost*.45);
       vec3 col=refl*F*1.4 + ex*Tc*rimw*.85*(1.-F) + env(Rr)*Fi*.55*(.25+rimw) + uTint*.05*(1.-Tc.g);
       col+=vec3(1.)*pow(max(dot(reflect(I,N1),L),0.),220.)*2.2 + vec3(1.,.97,.9)*pow(max(dot(Rr,L),0.),110.)*1.1*(1.-F);
-      float a=clamp(.015 + F*.9 + rimw*(.3 + .5*(1.-dot(Tc,vec3(.333)))) + Fi*.22*rimw, 0., .92);
+      col+=vec3(.9,.95,1.)*frost*.10 + vec3(1.,1.,1.)*(scr*.10 + speck*.16)*(.4+F);
+      float a=clamp(.015 + frost*.06 + (scr*.05+speck*.08) + F*.9 + rimw*(.3 + .5*(1.-dot(Tc,vec3(.333)))) + Fi*.22*rimw, 0., .92);
       gl_FragColor=vec4(col*min(1.,a*1.6),a);
     }`
 });
 function buildGlass(def){
   const grp = new THREE.Group(); grp.userData.glass = true;
   const tex = logoTexture(def);
-  const coinG = new THREE.CylinderGeometry(.56,.56,.07,48,1).rotateX(Math.PI/2);
+  const coinG = new THREE.CylinderGeometry(.56,.56,.07,24,1).rotateX(Math.PI/2);
   const side = new THREE.MeshBasicMaterial({ color:new THREE.Color(def.c2) }), face = new THREE.MeshBasicMaterial({ map:tex });
   const coin = new THREE.Mesh(coinG, [side, face, face]); const logo = new THREE.Group(); logo.add(coin); grp.add(logo); grp.userData.logo = logo;
-  const sg = new THREE.SphereGeometry(1, 40, 28);
+  const sg = new THREE.SphereGeometry(1, 24, 16);
   const back = new THREE.Mesh(sg, glassMat(true, def.c1)), front = new THREE.Mesh(sg, glassMat(false, def.c1)); back.renderOrder = 6; front.renderOrder = 7;
   back.userData.kind = front.userData.kind = 'glass'; grp.add(front);
   return grp;
@@ -954,8 +970,8 @@ function logoRingTexture(){
 function buildLogoPlanet(def){
   const grp = new THREE.Group(); grp.userData.logo = true;
   const tex = logoPlanetTexture();
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(.86, 48, 32), new THREE.MeshPhongMaterial({ map:tex, specular:new THREE.Color(0x9fb0c8), shininess:60, emissive:new THREE.Color(0x06163a), emissiveIntensity:.6 }));
-  const ring = new THREE.Mesh(new THREE.RingGeometry(1.05, 1.7, 96), new THREE.MeshBasicMaterial({ map:logoRingTexture(), transparent:true, side:THREE.DoubleSide, depthWrite:false, blending:THREE.AdditiveBlending }));
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(.86, 24, 16), new THREE.MeshPhongMaterial({ map:tex, specular:new THREE.Color(0x9fb0c8), shininess:60, emissive:new THREE.Color(0x06163a), emissiveIntensity:.6 }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.05, 1.7, 40), new THREE.MeshBasicMaterial({ map:logoRingTexture(), transparent:true, side:THREE.DoubleSide, depthWrite:false, blending:THREE.AdditiveBlending }));
   const ringG = new THREE.Group(); ring.rotation.x = -Math.PI/2; ringG.add(ring); ringG.rotation.set(.32, 0, -.42);
   grp.add(ball, ringG); return grp;
 }
@@ -972,10 +988,10 @@ function buildTerrain(pl){
   const S = def.hero ? 512 : 192;
   pl.field = def.hero ? makeField({ ...def, seed }, PRESETS[P.preset] || def.env) : moonField(def.style, seed);
   const mat = planetMaterial(paintPlanetCube(pl.field, S), pl.field.glow || 0, def.faceted, def.hero);
-  const mesh = new THREE.Mesh(planetGeometry(pl.field, def.hero ? 30 : 18), mat); mesh.userData.kind = 'terrain'; if (def.sq) mesh.scale.set(...def.sq); pl.spin.add(mesh); pl.terrain = mesh;
+  const mesh = new THREE.Mesh(planetGeometry(pl.field, def.hero ? 12 : 6), mat); mesh.userData.kind = 'terrain'; if (def.sq) mesh.scale.set(...def.sq); pl.spin.add(mesh); pl.terrain = mesh;
   texBytes['planet ' + def.name] = 6*S*S*4*1.33;
   if (def.hero && !pl.cloud) {            // the ONE volumetric cloud shell (ray-marched; see the CLOUDS section)
-    const g = cubeSphereGeometry(12); g.scale(CLOUD_ROUT*1.03, CLOUD_ROUT*1.03, CLOUD_ROUT*1.03);
+    const g = cubeSphereGeometry(6); g.scale(CLOUD_ROUT*1.03, CLOUD_ROUT*1.03, CLOUD_ROUT*1.03);
     const m = new THREE.Mesh(g, cloudMatFront()); m.renderOrder = 5; m.frustumCulled = false; m.userData.kind = 'cloud'; pl.cloudsG.add(m); pl.cloud = m;
   }
 }
@@ -1108,22 +1124,33 @@ const lifeMat = (kind, size) => new THREE.ShaderMaterial({ transparent:true, dep
 let OPDG = null;
 function opdAssets(){
   const col = NAMES.map(n => new THREE.Color('#' + MATERIALS[n][0])), WH = new THREE.Color(1,1,1);
-  const conv = (d, s, sway) => { const n = d.verts, pos = new Float32Array(d.pos.length), c = new Float32Array(n*3), b = new Float32Array(n), f = new Float32Array(n), H = Math.max(1e-4, d.max[1]*s);
+  const LEAFKEEP = .08;                                   // keep ~1 in 6 leaf triangles (and grow them) — OPD foliage is hundreds of tiny cards; this is the low-poly budget
+  const isLeaf = k => { const m = MATERIALS[NAMES[k]]; return m && (m[4] === 8 || m[4] === 18); };
+  const thin = (d, keep) => {                              // returns {pos,nor,pal,ext,idx,verts,max} with most leaf triangles removed
+    if (keep >= 1) return d;
+    const P = [], N = [], M = [], X = [], I = []; let seed = 7; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647, grow = 1/Math.sqrt(keep);
+    for (let t = 0; t < d.idx.length; t += 3) { const a = d.idx[t], b = d.idx[t+1], c = d.idx[t+2], leaf = isLeaf(d.pal[a]);
+      if (leaf && rnd() > keep) continue;
+      const cx = (d.pos[a*3]+d.pos[b*3]+d.pos[c*3])/3, cy = (d.pos[a*3+1]+d.pos[b*3+1]+d.pos[c*3+1])/3, cz = (d.pos[a*3+2]+d.pos[b*3+2]+d.pos[c*3+2])/3, g = leaf ? Math.min(grow, 2.2) : 1;
+      for (const v of [a,b,c]) { P.push(cx+(d.pos[v*3]-cx)*g, cy+(d.pos[v*3+1]-cy)*g, cz+(d.pos[v*3+2]-cz)*g); N.push(d.nor[v*3], d.nor[v*3+1], d.nor[v*3+2]); M.push(d.pal[v]); X.push(d.ext[v*3], d.ext[v*3+1], d.ext[v*3+2]); I.push(I.length); } }
+    return { pos:new Float32Array(P), nor:new Float32Array(N), pal:new Uint8Array(M), ext:new Uint8Array(X), idx:new Uint32Array(I), verts:M.length, max:d.max };
+  };
+  const conv = (d0, s, sway, keep = 1) => { const d = thin(d0, keep), n = d.verts, pos = new Float32Array(d.pos.length), c = new Float32Array(n*3), b = new Float32Array(n), f = new Float32Array(n), H = Math.max(1e-4, d.max[1]*s);
     for (let k = 0; k < d.pos.length; k++) pos[k] = d.pos[k]*s;
     for (let k = 0; k < n; k++) { const cc = col[d.pal[k]] || WH, tone = d.ext[k*3+2], t = tone ? .86 + tone/255*.28 : 1; c[k*3] = cc.r*t; c[k*3+1] = cc.g*t; c[k*3+2] = cc.b*t;
       if (sway) { const bb = d.ext[k*3]/255; b[k] = bb*bb*.07*H; f[k] = d.ext[k*3+1]/255*.012*H; } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos,3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(d.nor),3)); g.setAttribute('color', new THREE.BufferAttribute(c,3));
     g.setAttribute('aBend', new THREE.BufferAttribute(b,1)); g.setAttribute('aFlut', new THREE.BufferAttribute(f,1)); g.setIndex(new THREE.BufferAttribute(d.idx,1)); return g; };
-  const T = .0283, B = .012, palm = conv(NAT.palmTree(), T, true), safe = (fn, s, sw) => { try { return conv(fn(), s, sw); } catch (e) { console.warn('opd asset', e); return null; } };
-  return { round:conv(NAT.roundTree('leaf'), T, true), lime:conv(NAT.roundTree('lime'), T, true), blossom:conv(NAT.roundTree('blossom'), T, true), column:conv(NAT.columnTree(), T, true), conifer:conv(NAT.pineTree(), T, true),
-    palm, palmB:palm, shrub:conv(NAT.bush('leaf'), .03, true), ball:conv(NAT.ballBush(), .03, true), fern:conv(NAT.tuft(5), .055, true), rock:conv(NAT.rock(3), .022, false),
+  const T = .0283, B = .012, palm = conv(NAT.palmTree(), T, true, .2), safe = (fn, s, sw) => { try { return conv(fn(), s, sw); } catch (e) { console.warn('opd asset', e); return null; } };
+  return { round:conv(NAT.roundTree('leaf'), T, true, LEAFKEEP), lime:conv(NAT.roundTree('lime'), T, true, LEAFKEEP), blossom:conv(NAT.roundTree('blossom'), T, true, LEAFKEEP), column:conv(NAT.columnTree(), T, true, LEAFKEEP), conifer:conv(NAT.pineTree(), T, true, LEAFKEEP),
+    palm, palmB:palm, shrub:conv(NAT.bush('leaf'), .03, true, .22), ball:conv(NAT.ballBush(), .03, true, .22), fern:conv(NAT.tuft(5), .055, true, .5), rock:conv(NAT.rock(3), .022, false),
     houses:[ safe(() => BLD.cottage('roofRed','ivory'), B, false), safe(() => BLD.cottage('roofTeal','peach'), B, false), safe(() => BLD.cottage('roofBrown','sky'), B, false), safe(() => BLD.shop('SHOP','mint','teal'), B, false), safe(() => BLD.cafe(), B, false), safe(() => BLD.apartments(), B*.8, false) ].filter(Boolean),
     lamp:safe(() => BLD.lamp(), B*1.1, false), bench:safe(() => BLD.bench(), B, false) };
 }
 
 function buildLife(pl){
   if (pl.life) { pl.spin.remove(pl.life); pl.life.traverse(o => { if (o.isInstancedMesh) o.dispose(); else if (o.geometry && o.userData.own) o.geometry.dispose(); }); }
-  const F = pl.field, def = pl.def, rnd = mulberry32(def.seed*7 + 3 + P.seedSalt*17), V = P.vegetation*(def.hero?2:1), W = P.wildlife*(def.hero?1.6:1);
+  const F = pl.field, def = pl.def, rnd = mulberry32(def.seed*7 + 3 + P.seedSalt*17), V = P.vegetation*(def.hero?2:1), W = P.wildlife*(def.hero?1.6:1)*.5*LOWV;
   OPDG = OPDG || opdAssets();
   if (!TREES) { TREES = opdTrees(); MAT.tree = addSway(new THREE.MeshLambertMaterial({ vertexColors:true, side:THREE.DoubleSide })); addSway(MAT.leaf); addSway(MAT.fern); }
   const life = new THREE.Group(); pl.life = life; pl.spin.add(life); pl.actors = []; pl.birds = [];
@@ -1167,13 +1194,12 @@ function buildLife(pl){
 
   // houses
   { const WALL = [0xf3e2c7,0xf7c9b6,0xc9e3f0,0xf0e6a8,0xd9cdf2], ROOF = [0xc8553d,0x3e7cb1,0x7a4e9e,0x2f8f7b,0x8a5a3c], hs = [];
-    towns.forEach((T, ti) => { const east = new V3().crossVectors(UP, T).normalize(); if (east.lengthSq() < .01) east.set(1,0,0); const north = new V3().crossVectors(T, east).normalize(), n = 4 + (ti%3);
+    towns.forEach((T, ti) => { const east = new V3().crossVectors(UP, T).normalize(); if (east.lengthSq() < .01) east.set(1,0,0); const north = new V3().crossVectors(T, east).normalize(), n = Math.max(2, Math.round((2 + (ti%2))*LOWV*1.3));
       for (let k = 0; k < n; k++) { const ang = k/n*6.283 + rnd()*.8, rad = .06 + rnd()*.025, d = T.clone().addScaledVector(east, Math.cos(ang)*rad).addScaledVector(north, Math.sin(ang)*rad).normalize();
         const c = kindOf(d); if (!(c.h > .015 && c.h < .3) || near(roadPts, d, .03)) continue; hs.push({ d, fwd:rotTangent(east, d, rnd()*6.283), s:.85+rnd()*.5, w:pick(rnd,WALL), r:pick(rnd,ROOF) }); } });
-    if (hs.length && OPDG.houses.length) { const H = OPDG.houses, groups = H.map(() => []); hs.forEach((o,i) => groups[i % H.length].push(o));
-      groups.forEach((L, gi) => { if (!L.length) return; const m = instMesh(H[gi], MAT.tree, L.length); L.forEach((o,i) => setInst(m, i, o.d, o.fwd, ground(o.d) - .001, o.s)); m.count = L.length; life.add(m); });
-      const lampN = towns.length; if (OPDG.lamp) { const m = instMesh(OPDG.lamp, MAT.tree, lampN*2); let q = 0; towns.forEach((T, ti) => { const east = new V3().crossVectors(UP, T).normalize(); if (east.lengthSq() < .01) east.set(1,0,0);
-        for (const sg of [-1,1]) { const d = T.clone().addScaledVector(east, sg*.03).normalize(); if (!near(roadPts, d, .02)) setInst(m, q++, d, east, ground(d) - .001, 1); } }); m.count = q; life.add(m); } } }
+    if (hs.length) { const walls = instMesh(GEO.wall, MAT.prop, hs.length), roofs = instMesh(GEO.roof, MAT.prop, hs.length), tc = new THREE.Color();     // simple box + gable cottages (the OPD houses cost 2–13k triangles each)
+      hs.forEach((o,i) => { setInst(walls, i, o.d, o.fwd, ground(o.d) - .001, o.s); roofs.setMatrixAt(i, _m); walls.setColorAt(i, tc.set(o.w)); roofs.setColorAt(i, tc.set(o.r)); });
+      walls.count = roofs.count = hs.length; life.add(walls, roofs); } }
 
   // OPD vegetation — rejection-sample the unit sphere by biome
   const TABLE = {
@@ -1185,10 +1211,10 @@ function buildLife(pl){
     rock:   { round:0,   conifer:0,   column:0,   shrub:0,   fern:0,   rock:.30, palm:0, palmB:0 },
   };
   for (const kk in TABLE) { TABLE[kk].blossom = kk === 'meadow' ? .2 : kk === 'forest' ? .05 : 0; TABLE[kk].lime = kk === 'meadow' ? .2 : kk === 'forest' ? .12 : 0; TABLE[kk].ball = kk === 'meadow' ? .3 : kk === 'forest' ? .25 : kk === 'beach' ? .05 : 0; }
-  const TARGET = { round:30, lime:10, blossom:9, conifer:30, column:8, shrub:34, ball:16, fern:300, rock:24, palm:10, palmB:8 }, SIZE = { round:1, lime:1, blossom:1, conifer:1, column:1, shrub:1, ball:1, fern:1, rock:1, palm:1, palmB:.85 };
+  const TARGET = { round:9, lime:3, blossom:3, conifer:9, column:2, shrub:8, ball:4, fern:60, rock:6, palm:3, palmB:2 }, SIZE = { round:1, lime:1, blossom:1, conifer:1, column:1, shrub:1, ball:1, fern:1, rock:1, palm:1, palmB:.85 };
   const lists = { round:[], lime:[], blossom:[], conifer:[], column:[], shrub:[], ball:[], fern:[], rock:[], palm:[], palmB:[] };
   for (const type of Object.keys(lists)) {
-    const want = Math.round(TARGET[type]*V); let tries = 0;
+    const want = Math.round(TARGET[type]*V*LOWV); let tries = 0;
     while (lists[type].length < want && tries++ < want*40) {
       const u = rnd()*2-1, t = rnd()*6.283, s = Math.sqrt(1-u*u), d = new V3(s*Math.cos(t), u, s*Math.sin(t)), c = kindOf(d), w = TABLE[c.kind]; if (!w || c.h < .012 || c.h > .62) continue;
       if (rnd() > w[type]) continue; if (near(roadPts, d, .04) || near(towns, d, .09)) continue;
@@ -1243,7 +1269,8 @@ function buildLife(pl){
   const flocks = Math.round(2*W), birdsN = flocks*4;
   if (birdsN) { const bg = GEO.bird.clone(); bg.setAttribute('aFlap', new THREE.InstancedBufferAttribute(new Float32Array(birdsN), 1)); const mesh = instMesh(bg, MAT.bird, birdsN); mesh.count = birdsN; life.add(mesh); let k = 0;
     for (let f = 0; f < flocks; f++) { const axis = new V3(rnd()-.5, rnd()-.5, rnd()-.5).normalize(), w = (.22+rnd()*.14)*(rnd()<.5?-1:1), R0 = 1.16 + rnd()*.1, ref = Math.abs(axis.y) < .9 ? UP : new V3(1,0,0), base = new V3().crossVectors(axis, ref).normalize();
-      for (let j = 0; j < 4; j++) pl.birds.push({ mesh, k:k++, axis, w, R0, base, ang:j*.07 + rnd()*.02, lat:(rnd()-.5)*.08, wob:rnd()*6.28, phase:rnd()*6.28, gt:rnd()*6.28 }); } }
+      const FL = { axis, base, w, wa:new V3(rnd()-.5, rnd()-.5, rnd()-.5).normalize(), wr:(.03+rnd()*.05)*(rnd()<.5?-1:1), t:rnd()*6.28, ph:rnd()*6.28 };      // one flock = one wandering leader path; members weave around it
+      for (let j = 0; j < 4; j++) pl.birds.push({ mesh, k:k++, f:FL, j, axis:FL.axis, w, R0, base:FL.base, ang:j*.07 + rnd()*.02, lat:(rnd()-.5)*.08, wob:rnd()*6.28, sw:rnd()*6.28, swr:.18+rnd()*.22, phase:rnd()*6.28, gt:rnd()*6.28 }); } }
   eco.birds = birdsN;
   pl.eco = eco; pl.life.visible = pl.near;
   updateLife(pl, 0, 0);   // place everything once
@@ -1270,11 +1297,18 @@ function updateLife(pl, dt, k){
     }
   }
   for (const B of pl.birds) {
-    B.phase += dt*k*14; B.wob += dt*k*.6; B.gt += dt*k*.6; B.ang += B.w*dt*k;
+    const FL = B.f;
+    if (B.j === 0) {                                      // flock leader: the flight plane slowly precesses and the speed breathes, so the path is never a fixed circle
+      FL.t += dt*k*.13; FL.axis.applyAxisAngle(FL.wa, FL.wr*dt*k); FL.base.applyAxisAngle(FL.wa, FL.wr*dt*k); FL.base.addScaledVector(FL.axis, -FL.base.dot(FL.axis)).normalize();
+    }
+    B.axis = FL.axis; B.base = FL.base;
+    B.phase += dt*k*14; B.wob += dt*k*.6; B.gt += dt*k*.6; B.sw += dt*k*B.swr;
+    B.ang += B.w*(1 + .35*Math.sin(FL.t + FL.ph))*dt*k;
+    const wx = B.ang + Math.sin(B.sw)*.05, wl = B.lat + Math.sin(B.sw*.8 + B.j)*.05;     // members drift ahead/behind and up/down past each other (switching places)
     const glide = smooth(-.2, .5, Math.sin(B.gt)); B.mesh.geometry.attributes.aFlap.setX(B.k, Math.sin(B.phase)*(.12 + .73*glide));      // OPD: long glides, bursts of flapping
-    _d.copy(B.base).applyAxisAngle(B.axis, B.ang).normalize(); _t.crossVectors(B.axis, _d).multiplyScalar(Math.sign(B.w));
-    _lat.copy(B.axis).multiplyScalar(B.lat + Math.sin(B.wob)*.02); _pos.copy(_d).add(_lat).normalize();
-    setInst(B.mesh, B.k, _pos, _t, B.R0 + Math.sin(B.wob*1.7)*.015, 1, 1);
+    _d.copy(B.base).applyAxisAngle(B.axis, wx).normalize(); _t.crossVectors(B.axis, _d).multiplyScalar(Math.sign(B.w));
+    _lat.copy(B.axis).multiplyScalar(wl + Math.sin(B.wob)*.02); _pos.copy(_d).add(_lat).normalize();
+    setInst(B.mesh, B.k, _pos, _t, B.R0 + Math.sin(B.wob*1.7)*.015 + Math.sin(B.sw*1.3 + B.j*2)*.02, 1, 1);
   }
   if (pl.def.hero) { let di = 0; for (const A of pl.actors) if (A.duck && di < 6) duckU.value[di++].copy(A.d); for (; di < 6; di++) duckU.value[di].set(0,0,0); }
   for (const c of pl.life.children) if (c.isInstancedMesh && c.count) { c.instanceMatrix.needsUpdate = true; if (c.geometry.attributes.aFlap) c.geometry.attributes.aFlap.needsUpdate = true; }
