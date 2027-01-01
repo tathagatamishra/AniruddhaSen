@@ -1,0 +1,1566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Research planet — 3D social showcase (OPD look)</title>
+<style>
+  :root { --ink:#0b1b3d; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:#fff; overflow:hidden; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); }
+
+  /* ---- Deep-space fog: dark blue near the centre, fading to the normal white page ---- */
+  .fog { position:fixed; inset:0; pointer-events:none; overflow:hidden; opacity:1; transition:opacity .2s; }
+  .fog i { position:absolute; left:50%; top:50%; border-radius:50%; transform:translate(-50%,-50%); will-change:transform; }
+  .fog .core  { width:135vmin; height:135vmin;
+    background: radial-gradient(circle closest-side at 50% 50%,
+      rgba(4,12,36,1) 0%, rgba(7,22,60,.97) 28%, rgba(14,44,104,.78) 50%,
+      rgba(34,82,166,.36) 72%, rgba(120,160,220,.10) 88%, rgba(255,255,255,0) 100%); }
+  .fog .wisp1 { width:130vmin; height:84vmin; filter:blur(34px); opacity:.55;
+    background: radial-gradient(ellipse closest-side at 50% 50%, rgba(20,60,140,.55), rgba(255,255,255,0) 100%); animation: drift1 26s ease-in-out infinite alternate; }
+  .fog .wisp2 { width:110vmin; height:110vmin; filter:blur(40px); opacity:.45;
+    background: radial-gradient(circle closest-side at 40% 58%, rgba(10,34,90,.6), rgba(255,255,255,0) 100%); animation: drift2 32s ease-in-out infinite alternate; }
+  .fog .wisp3 { width:80vmin; height:80vmin; filter:blur(28px); opacity:.5;
+    background: radial-gradient(circle closest-side at 62% 42%, rgba(60,110,200,.5), rgba(255,255,255,0) 100%); animation: drift3 22s ease-in-out infinite alternate; }
+  @keyframes drift1 { from { transform:translate(-52%,-50%) rotate(-6deg) scale(1);} to { transform:translate(-47%,-52%) rotate(8deg) scale(1.08);} }
+  @keyframes drift2 { from { transform:translate(-46%,-48%) scale(1);} to { transform:translate(-54%,-53%) scale(1.1);} }
+  @keyframes drift3 { from { transform:translate(-56%,-46%) scale(1.05);} to { transform:translate(-44%,-54%) scale(.95);} }
+  body.reduced .fog i { animation:none; }
+
+  canvas#scene { position:fixed; inset:0; width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
+  canvas#scene.drag { cursor:grabbing; }
+  canvas#scene.link { cursor:pointer; }
+
+  .title { position:fixed; top:20px; left:24px; font-size:13px; letter-spacing:.14em; text-transform:uppercase; opacity:.7; }
+  .profiles { position:fixed; top:56px; left:20px; display:flex; flex-direction:column; gap:6px; z-index:5; }
+  .profiles button { all:unset; cursor:pointer; display:flex; align-items:center; gap:9px; font:500 13px/1 inherit; padding:8px 12px 8px 9px;
+    border-radius:999px; background:rgba(255,255,255,.82); backdrop-filter:blur(8px); border:1px solid rgba(11,27,61,.12); transition:transform .15s, background .15s; }
+  .profiles button:hover, .profiles button:focus-visible { background:#fff; transform:translateX(3px); outline:2px solid rgba(11,27,61,.35); }
+  .profiles button.on { background:#fff; outline:2px solid var(--c); }
+  .profiles i { width:12px; height:12px; border-radius:50%; flex:none; }
+
+  .plabel { all:unset; position:fixed; left:0; top:0; z-index:4; cursor:pointer; white-space:nowrap; font:600 11px/1 Inter, system-ui, sans-serif; letter-spacing:.02em;
+    padding:5px 9px 5px 7px; border-radius:999px; background:rgba(255,255,255,.9); border:1px solid rgba(11,27,61,.14); color:var(--ink); display:flex; gap:6px; align-items:center;
+    box-shadow:0 4px 14px rgba(5,15,45,.22); will-change:transform; transition:opacity .2s, background .15s; }
+  .plabel i { width:8px; height:8px; border-radius:50%; flex:none; }
+  .plabel.on, .plabel:hover { background:#fff; outline:2px solid var(--c); }
+  .plabel.back { opacity:0; pointer-events:none; }
+  .sunlabel[hidden] { display:none; }
+  .sunlabel { position:fixed; left:0; top:0; z-index:3; pointer-events:none; font:600 11px/1.2 Inter, system-ui, sans-serif; color:#fff; text-align:center; letter-spacing:.06em; text-transform:uppercase; text-shadow:0 1px 6px rgba(0,0,30,.7); will-change:transform; }
+  .sunlabel small { display:block; font-weight:500; opacity:.8; letter-spacing:.02em; text-transform:none; margin-top:2px; }
+
+  .ui { position:fixed; left:0; right:0; bottom:20px; display:flex; justify-content:center; gap:10px; pointer-events:none; flex-wrap:wrap; padding:0 70px; z-index:5; }
+  .ui > * { pointer-events:auto; }
+  .pill { font:500 13px/1 inherit; color:var(--ink); background:rgba(255,255,255,.84); backdrop-filter:blur(8px);
+    border:1px solid rgba(11,27,61,.14); border-radius:999px; padding:10px 16px; }
+  button.pill { cursor:pointer; transition:background .15s, transform .15s; }
+  button.pill:hover { background:#fff; transform:translateY(-1px); }
+  button.pill[aria-pressed="true"] { background:var(--ink); color:#fff; }
+
+  /* ---- hover / click card for each planet ---- */
+  #card { position:fixed; z-index:20; width:300px; background:#fff; border-radius:16px; overflow:hidden; box-shadow:0 18px 50px rgba(5,15,45,.35), 0 0 0 1px rgba(11,27,61,.08);
+    opacity:0; transform:translateY(6px) scale(.98); pointer-events:none; transition:opacity .16s, transform .16s; }
+  #card.show { opacity:1; transform:none; pointer-events:auto; }
+  #card.show.dim { opacity:.35; }
+  #card .thumb { display:block; width:100%; height:auto; }
+  #card .body { padding:14px 16px 16px; }
+  #card h3 { margin:0 0 4px; font-size:17px; }
+  #card .desc { margin:0 0 10px; font-size:13px; opacity:.75; }
+  #card .stats { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+  #card .stats span { background:#f1f4fb; border-radius:10px; padding:6px 10px; font-size:12px; }
+  #card .stats b { display:block; font-size:15px; }
+  #card .row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  #card .url { font:12px/1.2 ui-monospace, Consolas, monospace; opacity:.6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #card a.visit { flex:none; text-decoration:none; color:#fff; font-weight:600; font-size:13px; padding:9px 14px; border-radius:10px; }
+
+  /* ---- debug panel ---- */
+  html:has(body.embed), body.embed { background:transparent; }
+  body.embed .title, body.embed .profiles, body.embed .sunlabel, body.embed .ui .pill:first-child, body.embed #spin, body.embed #reseed { display:none !important; }
+  body.embed .ui { bottom:14px; }
+  body.embed #card { width:360px; }
+  body.embed #card h3 { font-size:22px; }
+  body.embed #card .desc { font-size:15px; }
+  #dbgBtn { position:fixed; right:16px; top:16px; z-index:30; cursor:pointer; }
+  #dbg { position:fixed; right:16px; top:58px; bottom:16px; width:300px; z-index:30; overflow:auto; font:12px/1.35 ui-monospace, Consolas, monospace;
+    background:rgba(8,16,38,.92); color:#dbe6ff; border-radius:14px; padding:12px 14px; backdrop-filter:blur(10px); box-shadow:0 14px 40px rgba(0,0,0,.35); display:none; }
+  #dbg.open { display:block; }
+  #dbg h4 { margin:12px 0 6px; font:600 11px/1 inherit; letter-spacing:.12em; text-transform:uppercase; color:#8fb0ff; }
+  #dbg h4:first-child { margin-top:0; }
+  #dbg .kv { display:flex; justify-content:space-between; gap:8px; padding:1.5px 0; }
+  #dbg .kv span:last-child { color:#fff; text-align:right; }
+  #dbg .bar { height:5px; border-radius:3px; background:#1d2c54; margin:2px 0 5px; overflow:hidden; }
+  #dbg .bar i { display:block; height:100%; width:0; background:#5fd0a0; transition:width .25s; }
+  #dbg canvas { width:100%; height:44px; display:block; background:#0d1a3b; border-radius:6px; margin-top:4px; }
+  #dbg label { display:block; margin:7px 0 0; }
+  #dbg label > span { display:flex; justify-content:space-between; }
+  #dbg input[type=range] { width:100%; margin:2px 0 0; accent-color:#6ea2ff; }
+  #dbg select, #dbg button { font:inherit; background:#162650; color:#fff; border:1px solid #2b417e; border-radius:7px; padding:5px 8px; width:100%; margin-top:4px; cursor:pointer; }
+  #dbg .chk { display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:6px; }
+  #dbg .note { opacity:.55; font-size:11px; margin-top:6px; }
+
+  #loading { position:fixed; inset:0; z-index:50; display:grid; place-items:center; background:rgba(255,255,255,.92); font-size:14px; text-align:center; transition:opacity .4s; }
+  #loading.done { opacity:0; pointer-events:none; }
+  #loading .bar { width:220px; height:5px; border-radius:3px; background:#dfe6f5; margin:12px auto 0; overflow:hidden; }
+  #loading .bar i { display:block; height:100%; width:0; background:#2f63d6; transition:width .2s; }
+  .err { position:fixed; inset:0; display:none; place-items:center; font-size:16px; text-align:center; padding:24px; z-index:60; background:#fff; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+  <div class="fog" id="fog" aria-hidden="true"><i class="wisp2"></i><i class="wisp1"></i><i class="core"></i><i class="wisp3"></i></div>
+  <canvas id="scene" aria-label="Interactive 3D planet with 8 orbiting sub-planets: each one is one of Dr. Sen's social or research profiles. Drag to orbit, scroll to zoom, hover a planet for details." role="img"></canvas>
+
+  <div class="title">Research planet · prototype v7</div>
+  <nav class="profiles" id="profiles" aria-label="Profiles"></nav>
+  <div id="labels"></div>
+  <div class="sunlabel" id="sunLabel" hidden></div>
+
+  <div class="ui">
+    <span class="pill">Drag to orbit · scroll to zoom · hover or click a planet</span>
+    <button class="pill" id="home">Overview</button>
+    <button class="pill" id="spin" aria-pressed="true">Auto-rotate</button>
+    <button class="pill" id="reseed">New worlds</button>
+  </div>
+
+  <aside id="card" role="dialog" aria-live="polite" aria-label="Profile details"></aside>
+  <button class="pill" id="dbgBtn" aria-pressed="false" title="Toggle debug panel (D)">Debug</button>
+  <aside id="dbg" aria-label="Debug panel"></aside>
+  <div id="loading"><div><div id="loadTxt">Loading OPD assets…</div><div class="bar"><i id="loadBar"></i></div></div></div>
+  <div class="err" id="err"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MATERIALS, NAMES } from './opd/palette.js';
+import * as NAT from './opd/nature.js';
+import * as BLD from './opd/buildings.js';
+
+
+const V3 = THREE.Vector3;
+const canvas = document.getElementById('scene');
+const $ = (id) => document.getElementById(id);
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (reduceMotion) document.body.classList.add('reduced');
+const fail = (msg) => { const e = $('err'); e.style.display = 'grid'; e.innerHTML = msg; };
+
+/* =====================================================================
+   DATA — 8 profiles from SocialProfile.tsx / ResearchScores.tsx.
+   Each profile is ONE planet on ONE orbit. `env` sets that planet's climate.
+   ===================================================================== */
+const PROFILES = [
+  { name:'Google Scholar', glyph:'G', url:'scholar.google.com/citations', c1:'#4285F4', c2:'#34A853', desc:'View publications and citations',
+    stats:[['2,847','citations'],['34','h-index'],['52','i10-index']], R:1.25, seed:11, env:{ sea:-0.08, temp:0, moist:0 } },
+  { name:'ResearchGate', glyph:'RG', url:'researchgate.net/profile/aniruddha-sen', c1:'#00D0AF', c2:'#00A896', desc:'Connect and collaborate',
+    stats:[['89','publications'],['23','countries']], R:1.0, seed:23, env:{ sea:-0.10, temp:0.15, moist:0.5 } },
+  { name:'ORCID', glyph:'iD', url:'orcid.org/0000-0002-1234-5678', c1:'#A6CE39', c2:'#8DB600', desc:'Verified research identity',
+    stats:[['0000-0002-1234-5678','ORCID iD']], R:0.95, seed:37, env:{ sea:-0.22, temp:0, moist:0.1 } },
+  { name:'LinkedIn', glyph:'in', url:'linkedin.com/in/iamanisen', c1:'#0A66C2', c2:'#004182', desc:'Professional network',
+    stats:[['/in/iamanisen','profile']], R:1.15, seed:41, env:{ sea:0.16, temp:0, moist:0.1 } },
+  { name:'Twitter', glyph:'t', url:'twitter.com/DrAniruddhaSen', c1:'#1DA1F2', c2:'#0C85D0', desc:'Latest research updates',
+    stats:[['@DrAniruddhaSen','handle']], R:1.0, seed:53, env:{ sea:-0.05, temp:-0.7, moist:0 } },
+  { name:'GitHub', glyph:'</>', url:'github.com/aniruddhasen', c1:'#3a3f47', c2:'#24292E', desc:'Open source contributions',
+    stats:[['aniruddhasen','username']], R:1.05, seed:67, env:{ sea:0.02, temp:0.35, moist:-0.55 } },
+  { name:'Personal Blog', glyph:'✎', url:'aniruddhasen.com/blog', c1:'#7B1FA2', c2:'#6A1B9A', desc:'Science communication',
+    stats:[['aniruddhasen.com','blog']], R:0.95, seed:79, env:{ sea:-0.12, temp:0.05, moist:0.25 } },
+  { name:'PubMed', glyph:'Pm', url:'pubmed.ncbi.nlm.nih.gov', c1:'#326295', c2:'#1E4D7B', desc:'Published research articles',
+    stats:[['89','papers'],['42','first author']], R:1.2, seed:83, env:{ sea:-0.02, temp:0.1, moist:0.05 } },
+];
+/* ONE main planet (the hero world) with 8 sub-planets (moons) on their own orbits — each moon is one profile */
+const HERO = { name:'Hero', hero:true, R:2.3, seed:5, env:{ sea:-0.08, temp:0, moist:0.12 }, c1:'#4285F4', orbit:0, phase0:0, tiltX:0, tiltZ:0, axial:.25 };
+const ORBIT0 = 3.7, ORBIT_STEP = .78;
+const MOON_R = [.62,.36,.5,.32,.56,.42,.34,.48];              // clearly different sizes: large, small, medium …
+{ const r = mulberry32(2718);                       // ordered system: evenly spaced orbits, planes tilt within a narrow band (not fully random)
+  PROFILES.forEach((p, i) => { p.R = MOON_R[i]; p.orbit = ORBIT0 + i*ORBIT_STEP + (r()-.5)*.16; p.ex = .93 + r()*.12; p.phase0 = i*2.399 + (r()-.5)*.5;
+    p.tiltX = (i%2 ? -1 : 1)*(.16 + r()*.2);          // ±0.16–0.36 rad from the equator
+    p.tiltY = i*.78 + (r()-.5)*.3;                      // planes fan out evenly around the axis
+    p.tiltZ = (r()-.5)*.24; p.axial = (r()-.5)*.4; }); }
+
+const MOON_STYLES = [                                  // 8 solid natural satellites, each with its own surface geometry
+  { style:'hills',   c:'#9fd46a', atmo:.18, sq:[1,.93,.97] },          // Frame 2's green moon: rolling hills
+  { style:'dunes',   c:'#00D0AF', atmo:.03, glass:true },          // Frame 2's tan moon: ridged dunes
+  { style:'crater',  c:'#b0b0b0', atmo:.05, sq:[.98,1,.94] },          // grey cratered moon  (ref: moon-grey-cratered-ray-crater-matthias-schmidt)
+  { style:'spore',   c:'#66d6c0', atmo:.3,  sq:[1,.95,1.04] },        // (was PubMed) lumpy teal world — now the LinkedIn slot. The old europa field stays in moonField() in storage
+  { style:'lava',    c:'#1DA1F2', atmo:.03, glass:true },            // volcanic domes, glowing fissures
+  { style:'dwarf',   c:'#d8b8a0', atmo:.1,  sq:[1.06,.92,.98] },        // rust body with white ice cap  (ref: planet-dwarf-ice-cap-and-rust-derk-elshof)
+  { style:'crystal', c:'#9b59d0', atmo:.03, glass:true },   // faceted crystal geometry
+  { style:'spore',   c:'#1a5fb4', atmo:.05, logo:'pubmed' },             // 3D PubMed logo planet (silver ball, blue bands, glass ring)
+];
+PROFILES.forEach((p, i) => Object.assign(p, MOON_STYLES[i]));
+const PRESETS = {
+  'Hero: Earth-like': null,
+  'Temperate worlds':  { sea:-0.08, temp:0,    moist:0 },
+  'Desert worlds':     { sea: 0.02, temp:0.35, moist:-0.55 },
+  'Arctic worlds':     { sea:-0.05, temp:-0.7, moist:0 },
+  'Jungle worlds':     { sea:-0.10, temp:0.15, moist:0.5 },
+  'Archipelagos':      { sea: 0.16, temp:0,    moist:0.1 },
+};
+
+const P = {                        // live parameters (the debug panel edits these)
+  preset:'Hero: Earth-like', seedSalt:0,
+  timeScale:1, spin:1, autoSpeed:0.5,
+  vegetation:1, wildlife:1,
+  clouds:6, cloudDensity:0.72, cloudOpacity:0.92,
+  fog:1, stars:1400, atmosphere:1, wireframe:false, orbits:true,
+};
+
+/* =====================================================================
+   RENDERER / SCENE / CAMERA
+   ===================================================================== */
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true, powerPreference:'high-performance' }); }
+catch (e) { fail("WebGL isn't available in this browser, so the 3D scene can't be shown."); throw e; }
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.setClearColor(0x000000, 0);
+const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
+
+const scene = new THREE.Scene();
+const EMBED = new URLSearchParams(location.search).has('embed'); if (EMBED) document.body.classList.add('embed');
+let LAYOUT = new URLSearchParams(location.search).get('layout') || localStorage.getItem('planetLayout') || 'right';     // 'right' = planet cropped on the right, text on the left; 'left' = the opposite; 'center'
+let shiftPx = 0;
+const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 400);
+const HOME_DIST = 19;
+camera.position.set(0, 8, 17);
+
+const controls = new OrbitControls(camera, canvas); if (EMBED) controls.enableZoom = false;
+controls.enableDamping = true; controls.dampingFactor = 0.07; controls.enablePan = false;
+controls.minDistance = .8; controls.maxDistance = 50; controls.rotateSpeed = 0.6;
+let userAuto = !reduceMotion;
+controls.autoRotate = userAuto; controls.autoRotateSpeed = P.autoSpeed;
+
+/* A fixed key light; gravity is always toward each planet's own centre, daylight comes from SUN_DIR. */
+const SUN_DIR = new V3(5, 2.5, 3.5).normalize();
+const sunLight = new THREE.DirectionalLight(0xfff1d6, 3.4); sunLight.position.copy(SUN_DIR).multiplyScalar(60); scene.add(sunLight);
+scene.add(new THREE.HemisphereLight(0xa8ccff, 0x22336a, 1.05));
+
+/* =====================================================================
+   UTILS
+   ===================================================================== */
+function mulberry32(a){ return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function makeNoise(seed){
+  const rnd = mulberry32(seed), perm = [...Array(256).keys()];
+  for (let i = 255; i > 0; i--) { const j = (rnd() * (i + 1)) | 0; [perm[i], perm[j]] = [perm[j], perm[i]]; }
+  const p = new Uint8Array(512); for (let i = 0; i < 512; i++) p[i] = perm[i & 255];
+  const fade = t => t*t*t*(t*(t*6-15)+10), lerp = (t,a,b) => a + t*(b-a);
+  const grad = (h,x,y,z) => { h &= 15; const u = h<8 ? x : y, v = h<4 ? y : (h===12||h===14 ? x : z); return ((h&1) ? -u : u) + ((h&2) ? -v : v); };
+  return (x,y,z) => {
+    const X = Math.floor(x)&255, Y = Math.floor(y)&255, Z = Math.floor(z)&255;
+    x -= Math.floor(x); y -= Math.floor(y); z -= Math.floor(z);
+    const u = fade(x), v = fade(y), w = fade(z);
+    const A = p[X]+Y, AA = p[A]+Z, AB = p[A+1]+Z, B = p[X+1]+Y, BA = p[B]+Z, BB = p[B+1]+Z;
+    return lerp(w, lerp(v, lerp(u, grad(p[AA],x,y,z), grad(p[BA],x-1,y,z)), lerp(u, grad(p[AB],x,y-1,z), grad(p[BB],x-1,y-1,z))),
+                   lerp(v, lerp(u, grad(p[AA+1],x,y,z-1), grad(p[BA+1],x-1,y,z-1)), lerp(u, grad(p[AB+1],x,y-1,z-1), grad(p[BB+1],x-1,y-1,z-1))));
+  };
+}
+const C = (hex) => new THREE.Color(hex);
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const smooth = (a,b,x) => { const t = clamp01((x-a)/(b-a)); return t*t*(3-2*t); };
+const mixv = (a,b,t) => a + (b-a)*t;
+const pick = (rnd, arr) => arr[(rnd() * arr.length) | 0];
+const UP = new V3(0,1,0);
+const texBytes = {};                                   // memory tally for the debug panel
+const setLoad = (frac, txt) => { $('loadBar').style.width = Math.round(frac*100) + '%'; if (txt) $('loadTxt').textContent = txt; };
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+/* =====================================================================
+   OPD ASSETS — the low-poly GLB models from OPD/prototype/asset-review-v6 (≈140-240 tris per tree)
+   Flattened to ONE vertex-coloured geometry each, so a whole forest is a single instanced draw call.
+   ===================================================================== */
+const MODEL_FILES = { round:'tree-round', conifer:'tree-conifer', column:'tree-column', shrub:'shrub-cluster',
+  f1:'patient-f1', f2:'patient-f2', m1:'patient-m1', m2:'patient-m2', car:'car' };
+const MODELS = {};
+
+function flattenGLB(root, fit){                       // fit = { by:'y'|'z', size }
+  root.updateMatrixWorld(true);
+  const parts = [];
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    let g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld); if (g.index) g = g.toNonIndexed();
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    const n = g.attributes.position.count, cols = new Float32Array(n*3), m = Array.isArray(o.material) ? o.material[0] : o.material;
+    for (let i = 0; i < n; i++) { cols[i*3] = m.color.r; cols[i*3+1] = m.color.g; cols[i*3+2] = m.color.b; }   // baseColorFactor (linear)
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3)); parts.push(g);
+  });
+  const g = mergeGeometries(parts); g.computeBoundingBox(); const bb = g.boundingBox;
+  const dims = bb.getSize(new V3()), s = fit.size / (fit.by === 'z' ? dims.z : dims.y);
+  g.translate(-(bb.min.x+bb.max.x)/2, -bb.min.y, -(bb.min.z+bb.max.z)/2); g.scale(s, s, s);
+  g.userData.tris = g.attributes.position.count/3; g.userData.dims = dims.toArray().map(v => +v.toFixed(2));
+  return g;
+}
+async function loadAssets(){
+  const loader = new GLTFLoader(), names = Object.keys(MODEL_FILES); let done = 0;
+  const fit = { round:{by:'y',size:1}, conifer:{by:'y',size:1}, column:{by:'y',size:1}, shrub:{by:'y',size:1},
+    f1:{by:'y',size:1}, f2:{by:'y',size:1}, m1:{by:'y',size:1}, m2:{by:'y',size:1}, car:{by:'z',size:1} };
+  await Promise.all(names.map(async k => {
+    const gltf = await loader.loadAsync(`assets/opd/${MODEL_FILES[k]}.glb`);
+    MODELS[k] = flattenGLB(gltf.scene, fit[k]); setLoad(++done/(names.length+1), `Loading OPD assets… ${done}/${names.length}`);
+  }));
+  const atlas = await new THREE.TextureLoader().loadAsync('assets/opd/vegetation-uv-atlas.png');
+  atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = MAX_ANISO; atlas.generateMipmaps = true; atlas.minFilter = THREE.LinearMipmapLinearFilter;
+  texBytes['OPD vegetation atlas'] = 1024*720*4*1.33; MODELS.atlas = atlas;
+}
+
+/* small procedural helpers (houses, rocks, animals) in the same low-poly palette */
+function paint(g, hex, hexTop){
+  g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv');
+  const n = g.attributes.position.count, cl = new Float32Array(n*3), a = C(hex), b = hexTop ? C(hexTop) : null, k = new THREE.Color();
+  let minY = Infinity, maxY = -Infinity;
+  if (b) for (let i = 0; i < n; i++) { const y = g.attributes.position.getY(i); minY = Math.min(minY,y); maxY = Math.max(maxY,y); }
+  for (let i = 0; i < n; i++) { k.copy(a); if (b) k.lerp(b, (g.attributes.position.getY(i) - minY) / (maxY - minY || 1)); cl.set([k.r,k.g,k.b], i*3); }
+  g.setAttribute('color', new THREE.BufferAttribute(cl, 3)); return g;
+}
+const part = (geo, hex, x=0,y=0,z=0, sx=1,sy=1,sz=1) => paint(geo.scale(sx,sy,sz).translate(x,y,z), hex);
+const box = (w,h,d,hex,x,y,z) => part(new THREE.BoxGeometry(w,h,d), hex, x,y,z);
+const ball = (r,hex,x,y,z,sx,sy,sz,det=1) => part(new THREE.IcosahedronGeometry(r,det), hex, x,y,z,sx,sy,sz);
+const GEO = (() => {
+  const L = {};
+  L.wall = paint(new THREE.BoxGeometry(.05,.03,.045).translate(0,.015,0), 0xffffff);
+  L.roof = paint(new THREE.ConeGeometry(.043,.026,4).rotateY(Math.PI/4).translate(0,.043,0), 0xffffff);
+  L.rock = paint(new THREE.DodecahedronGeometry(.014,0).scale(1,.7,.9).translate(0,.006,0), 0x8a8f99, 0xb5bac4);
+  L.bunny = mergeGeometries([ ball(.008,0xf4efe6,0,.007,0,1,.9,1.35), ball(.0055,0xf4efe6,0,.0105,.0105,1,1,1), box(.002,.009,.003,0xf4efe6,-.0022,.0185,.0105), box(.002,.009,.003,0xf4efe6,.0022,.0185,.0105) ]);
+  L.sheep = mergeGeometries([ ball(.011,0xfbf8f0,0,.0105,0,1,.85,1.3), box(.006,.006,.007,0x3b3632,0,.0125,.0135),
+    ...[[-.004,-.006],[.004,-.006],[-.004,.006],[.004,.006]].map(([x,z]) => box(.0022,.007,.0022,0x3b3632,x,.0035,z)) ]);
+  L.boat = mergeGeometries([ box(.012,.004,.028,0xc75a4b,0,.002,0), paint(new THREE.ConeGeometry(.011,.03,3).scale(.1,1,1).rotateY(Math.PI/2).translate(0,.02,-.002), 0xffffff) ]);
+  // stylised gull: tapered body, head + beak, wedge tail, two-segment swept wings with dark tips (all low-poly, ~200 tris)
+  const bwing = (s) => mergeGeometries([
+    paint(new THREE.BoxGeometry(.0105,.0013,.0105).translate(s*.00525,0,0).rotateZ(s*.30), 0xf1f3f5),
+    paint(new THREE.BoxGeometry(.0125,.0011,.0068).translate(s*.00625,0,0).rotateZ(-s*.16).translate(s*.0100,.0031,-.0022), 0x2d3138) ]);
+  L.bird = mergeGeometries([ ball(.0052,0xf6f7f8,0,0,0,.85,.78,2.3,1), ball(.0036,0xffffff,0,.0014,.0128,1,1,1.05,1),
+    paint(new THREE.ConeGeometry(.0013,.0058,4).rotateX(Math.PI/2).translate(0,.0005,.0187), 0xf2a23a),
+    paint(new THREE.ConeGeometry(.0042,.0105,3).rotateX(-Math.PI/2).scale(1.25,.22,1).translate(0,.0002,-.0155), 0xc9ced6), bwing(-1), bwing(1) ]);
+  L.duck = mergeGeometries([ ball(.0075,0xfbfaf5,0,.006,0,1,.8,1.35), ball(.0045,0xfbfaf5,0,.0115,.0085,1,1,1), box(.003,.0014,.004,0xf7b52c,0,.0112,.0135), ball(.0035,0xfbfaf5,0,.0075,-.0095,.9,.8,1.2) ]);
+  // fern/grass tuft: three crossed alpha-tested cards cut from the OPD vegetation atlas ("spray" tile 724,4 256×192)
+  const cards = [];
+  for (let i = 0; i < 3; i++) {
+    const q = new THREE.PlaneGeometry(.05, .0375).translate(0,.0187,0).rotateY(i*Math.PI/3);
+    const uv = q.attributes.uv, u0 = 726/1024, u1 = 978/1024, v0 = 1-194/720, v1 = 1-6/720;
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k)*(u1-u0), v0 + uv.getY(k)*(v1-v0));
+    cards.push(q);
+  }
+  L.fern = mergeGeometries(cards);
+  return L;
+})();
+
+/* =====================================================================
+   OPD FINAL VEGETATION — ported from OPD/prototype/vegetation-review/study.js + campus-vegetation.js.
+   These are the models OPD actually shipped: leaf-textured canopy SHELLS (rings of quads, alpha-cut leaf atlas), needle tiers for conifers,
+   rim "leaf sprays", bark trunks and palm fronds. The GLBs in asset-review-v6 were an earlier stage.
+   ===================================================================== */
+const ATLAS_SIZE = [1024,720], ATLAS_TILES = { canopy:[4,4,512,256], slender:[4,268,512,216], broad:[4,492,512,216], bark:[524,4,192,384], needles:[524,400,384,256], spray:[724,4,256,192] };
+function opdVegetationModels(){
+  const TAU = Math.PI*2, corners = [0,1,2,0,2,3];
+  const face = (part, pts, uvs, shade = 1, idx = corners) => { for (const i of idx) part.vertices.push(...pts[i], ...uvs[i], shade); };
+  const part = (name, texture) => ({ name, texture, vertices:[] });
+  const skin = (name, texture, sides, rings) => {
+    const g = part(name, texture), p = ([x,y,z,r], a) => [x+Math.cos(a)*r, y, z+Math.sin(a)*r];
+    for (let j = 1; j < rings.length; j++) for (let i = 0; i < sides; i++) {
+      const u = i/sides, v = (i+1)/sides, from = rings[j-1], to = rings[j];
+      face(g, [p(from,u*TAU), p(from,v*TAU), p(to,v*TAU), p(to,u*TAU)], [[u,from[4]],[v,from[4]],[v,to[4]],[u,to[4]]], .93+.11*Math.cos((u+.33)*TAU), from[3] === 0 ? [0,2,3] : to[3] === 0 ? [0,1,2] : corners);
+    }
+    return g;
+  };
+  const spray = (texture, x, y, z, angle, size) => {
+    const g = part('Rim leaf spray', texture), al = [Math.cos(angle), Math.sin(angle)], ac = [-al[1], al[0]];
+    const p = (d, up, w) => [x+size*(al[0]*d+ac[0]*w), y+size*up, z+size*(al[1]*d+ac[1]*w)];
+    face(g, [p(1,.04,-.43), p(1,.04,.43), p(0,-.22,.43), p(0,-.22,-.43)], [[0,0],[1,0],[1,1],[0,1]], .90); return g;
+  };
+  const trunk = (t, height, bend = .08, radius = .13) => skin('Trunk', t.bark, 5, [[0,0,0,radius,1],[bend*.10,height*.45,0,radius*.78,.55],[bend*.48,height*.77,-bend*.12,radius*.64,.23],[bend,height,-bend*.27,radius*.48,0]]);
+  const palm = (t, broad) => {
+    const height = broad ? 3.53 : 4.96, bend = broad ? .56 : .34, crown = [bend, height, -bend*.27], pieces = [trunk(t, height, bend, broad ? .17 : .116)], count = broad ? 7 : 8;
+    for (let i = 0; i < count; i++) {
+      const angle = i*TAU/count + .2 + Math.sin(i*2.3)*.19, length = height*(broad ? .54 : .34)*(1+Math.sin(i*1.87)*.19), width = length*(broad ? .36 : .33);
+      const pts = [[0,0,0],[.32,.25,.008],[.69,.11,.025],[1,broad ? -.43 : -.27,.062]];
+      const p = ([d,y,side], off) => [crown[0]+length*(Math.cos(angle)*d-Math.sin(angle)*side)-Math.sin(angle)*off, crown[1]+length*y, crown[2]+length*(Math.sin(angle)*d+Math.cos(angle)*side)+Math.cos(angle)*off];
+      const g = part('Frond', broad ? t.broad : t.slender);
+      for (let j = 1; j < pts.length; j++) { const a = pts[j-1], b = pts[j], f = a[0], to = b[0]; face(g, [p(a,-width/2), p(b,-width/2), p(b,width/2), p(a,width/2)], [[f,0],[to,0],[to,1],[f,1]], i%3 === 1 ? .88 : 1); }
+      pieces.push(g);
+    }
+    return pieces;
+  };
+  const t = Object.fromEntries(Object.keys(ATLAS_TILES).map(k => [k, k]));
+  const canopy = (name, x, y, z, r, h, sides = 6) => skin(name, t.canopy, sides, [[x,y-h*.34,z,r*.46,1],[x,y,z,r,.72],[x,y+h*.44,z,r*.75,.36],[x,y+h*.68,z,0,0]]);
+  const tips = (count, y, r, size) => Array.from({length:count}, (_, i) => { const a = i*TAU/count + .19; return spray(t.spray, Math.cos(a)*r, y, Math.sin(a)*r, a, size*(i%2 ? 1 : .82)); });
+  const tier = (i, r, y, h) => skin(['Lower tier','Middle tier','Crown tip'][i], t.needles, 6, [[0,y,0,r,1],[0,y+h*.45,0,r*.77,.61],[0,y+h,0,i === 2 ? 0 : r*.29,0]]);
+  const P = {
+    round:[trunk(t,.98), canopy('Canopy',0,1.28,0,.76,.87,7), ...tips(5,1.30,.44,.49)],
+    column:[trunk(t,.88,.045,.10), skin('Canopy',t.canopy,6,[[0,.63,0,.16,1],[0,.91,0,.33,.80],[0,1.47,0,.40,.52],[0,1.95,0,.28,.23],[0,2.16,0,0,0]]), ...tips(4,1.21,.24,.25)],
+    conifer:[skin('Trunk',t.bark,6,[[0,0,0,.115,1],[0,.67,0,.071,0]]), tier(0,.62,.45,.79), tier(1,.48,.84,.86), tier(2,.34,1.22,.88)],
+    shrub:[canopy('Main shrub crown',0,.29,0,.42,.45), canopy('Smaller crown',-.39,.19,.10,.31,.33,5), canopy('Trailing crown',.39,.20,.05,.25,.31,5), ...tips(4,.28,.29,.32)],
+    slender:palm(t,false), broad:palm(t,true),
+  };
+  // "formerSizes" from campus-vegetation.js: the width/height/depth each model is stretched to (here also divided by height → height 1)
+  const SZ = { round:[1.1564,1.68,.894], column:[.614,1.97,.534], conifer:[.894,1.67,.940], shrub:[1.0208,.58,.4803], slender:[3.75/5.2,1,3.5/5.2], broad:[3.45/3.8,1,3.26/3.8] };
+  const out = {};
+  for (const [name, parts] of Object.entries(P)) {
+    const target = SZ[name], H = target[1], min = [1e9,1e9,1e9], max = [-1e9,-1e9,-1e9];
+    for (const { vertices } of parts) for (let i = 0; i < vertices.length; i += 6) for (let j = 0; j < 3; j++) { min[j] = Math.min(min[j], vertices[i+j]); max[j] = Math.max(max[j], vertices[i+j]); }
+    const pivot = [(min[0]+max[0])/2, min[1], (min[2]+max[2])/2], sc = max.map((v,i) => target[i]/H/Math.max(.001, v-min[i])), pos = [], uv = [], col = [];
+    for (const { texture, vertices } of parts) { const [l, tp, w, h] = ATLAS_TILES[texture];
+      for (let i = 0; i < vertices.length; i += 6) {
+        const [x,y,z,u,v,light] = vertices.slice(i, i+6), hr = (y-min[1])/Math.max(.001, max[1]-min[1]), top = texture === 'bark' ? 0 : .025+.085*hr*hr;
+        pos.push((x-pivot[0])*sc[0], (y-pivot[1])*sc[1], (z-pivot[2])*sc[2]); uv.push((l+.5+u*(w-1))/ATLAS_SIZE[0], (tp+.5+v*(h-1))/ATLAS_SIZE[1]);
+        const k = light*(1+top*2.2); col.push(k, k, k*.985);
+      } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col,3));
+    g.computeVertexNormals(); g.computeBoundingBox(); g.userData.tris = pos.length/9; g.userData.final = true; out[name] = g;
+  }
+  return out;
+}
+const MAT = {
+  leaf: null,
+  prop: new THREE.MeshLambertMaterial({ vertexColors:true }),
+  fern: null,
+};
+function makeFernMat(){
+  const veg = opdVegetationModels(), at = MODELS.atlas.clone(); at.flipY = false; at.colorSpace = THREE.SRGBColorSpace; at.anisotropy = MAX_ANISO; at.generateMipmaps = true; at.minFilter = THREE.LinearMipmapLinearFilter; at.needsUpdate = true;
+  MAT.leaf = new THREE.MeshLambertMaterial({ map:at, alphaTest:.44, vertexColors:true, side:THREE.DoubleSide }); MAT.leaf.alphaToCoverage = true;
+  Object.assign(MODELS, { round:veg.round, conifer:veg.conifer, column:veg.column, shrub:veg.shrub, palm:veg.slender, palmB:veg.broad });   // replace the earlier GLB trees with OPD's final ones
+ MAT.fern = new THREE.MeshLambertMaterial({ map:MODELS.atlas, alphaTest:.5, side:THREE.DoubleSide, color:0xffffff }); MAT.fern.alphaToCoverage = true; }
+
+/* =====================================================================
+   VOLUMETRIC CLOUDS — one ray-marched shell per hero planet (replaces the stacked-card clouds).
+   · A spherical shell Rin..Rout around the planet centre; every ray is clipped analytically against the two spheres,
+     so "up" is always radial and the cloud base is flat/parallel to the ground at ANY distance from the origin.
+   · Density = 3D tileable Perlin-Worley noise (Data3DTexture 64³), sampled in planet-local space (rotated by a drift matrix).
+   · 20 view steps + 3 light steps per pixel; Beer-Lambert + Henyey-Greenstein + a powder term; blue-noise-ish jitter hides banding.
+   · Only the hero planet has clouds, so the cost is one shell mesh (a 1.4k-triangle cube-sphere).
+   ===================================================================== */
+const CLOUD_RIN = 1.07, CLOUD_ROUT = 1.5;
+function cloudVolumeTexture(){
+  const S = 64, data = new Uint8Array(S*S*S*4), rnd = mulberry32(90210);
+  const mk = (period) => { const pts = new Float32Array(period**3*3); for (let i = 0; i < pts.length; i++) pts[i] = rnd(); return pts; };
+  const worley = (pts, period, x, y, z) => {                        // tileable F1 distance, 0..1 (1 = far from a feature point)
+    x *= period; y *= period; z *= period; const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z); let best = 9;
+    for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const cx = ix+dx, cy = iy+dy, cz = iz+dz, wx = ((cx%period)+period)%period, wy = ((cy%period)+period)%period, wz = ((cz%period)+period)%period, k = ((wz*period+wy)*period+wx)*3;
+      const px = cx + pts[k] - x, py = cy + pts[k+1] - y, pz = cz + pts[k+2] - z, d = px*px+py*py+pz*pz; if (d < best) best = d; }
+    return Math.min(1, Math.sqrt(best)); };
+  const A = mk(4), B = mk(8), C = mk(16), Dp = mk(8);
+  const vnoise = (x, y, z, period) => {                              // tileable value noise for the "Perlin" half
+    x *= period; y *= period; z *= period; const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = smooth(0,1,x-ix), fy = smooth(0,1,y-iy), fz = smooth(0,1,z-iz);
+    const h = (a,b,c) => { const X = ((ix+a)%period+period)%period, Y = ((iy+b)%period+period)%period, Z = ((iz+c)%period+period)%period; return Dp[((Z*period+Y)*period+X)*3]; };
+    const l = (a,b,t) => a+(b-a)*t;
+    return l(l(l(h(0,0,0),h(1,0,0),fx), l(h(0,1,0),h(1,1,0),fx), fy), l(l(h(0,0,1),h(1,0,1),fx), l(h(0,1,1),h(1,1,1),fx), fy), fz); };
+  for (let z = 0; z < S; z++) for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x/S, v = y/S, w = z/S, i = ((z*S+y)*S+x)*4;
+    const w1 = 1 - worley(A,4,u,v,w), w2 = 1 - worley(B,8,u,v,w), w3 = 1 - worley(C,16,u,v,w);
+    const worleyFbm = w1*.625 + w2*.25 + w3*.125, perlin = vnoise(u,v,w,4)*.6 + vnoise(u,v,w,8)*.4;
+    data[i] = 255*clamp01(worleyFbm*.7 + perlin*.5 - .08);           // R: billowy base shape (Perlin-Worley)
+    data[i+1] = 255*w2; data[i+2] = 255*w3; data[i+3] = 255*(1-worley(A,4,u,v,w));     // G/B: erosion detail
+  }
+  const t = new THREE.Data3DTexture(data, S, S, S); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;
+  t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.unpackAlignment = 1; t.needsUpdate = true;
+  texBytes['cloud volume'] = S*S*S*4; return t;
+}
+const cloudUniforms = { uVol:{value:cloudVolumeTexture()}, uCover:{value:P.clouds/12}, uFill:{value:P.cloudDensity}, uOpacity:{value:P.cloudOpacity} };
+
+function cubeSphereGeometry(N){                                      // a rounded cube: 6 grids, warped with tan() so cells are near-equal area
+  const pos = [], idx = [];
+  const axes = [[[0,0,1],[1,0,0],[0,1,0]], [[0,0,-1],[-1,0,0],[0,1,0]], [[0,1,0],[1,0,0],[0,0,-1]], [[0,-1,0],[1,0,0],[0,0,1]], [[1,0,0],[0,0,-1],[0,1,0]], [[-1,0,0],[0,0,1],[0,1,0]]];
+  let base = 0; const v = new V3();
+  for (const [n, a, b] of axes) {
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+      const s = Math.tan((i/N*2-1)*Math.PI/4), t = Math.tan((j/N*2-1)*Math.PI/4);
+      v.set(n[0]+a[0]*s+b[0]*t, n[1]+a[1]*s+b[1]*t, n[2]+a[2]*s+b[2]*t).normalize(); pos.push(v.x, v.y, v.z); }
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const p = base + j*(N+1) + i, q = p+1, r = p+N+1, s2 = r+1; idx.push(p,q,r, q,s2,r); }
+    base += (N+1)*(N+1);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.slice(),3)); g.setIndex(idx); return g;
+}
+
+const cloudMatFront = () => new THREE.ShaderMaterial({
+  transparent:true, depthWrite:false, side:THREE.FrontSide,
+  blending:THREE.CustomBlending, blendEquation:THREE.AddEquation, blendSrc:THREE.OneFactor, blendDst:THREE.OneMinusSrcAlphaFactor, blendSrcAlpha:THREE.OneFactor, blendDstAlpha:THREE.OneMinusSrcAlphaFactor,
+  uniforms:{ uVol:cloudUniforms.uVol, uCover:cloudUniforms.uCover, uFill:cloudUniforms.uFill, uOpacity:cloudUniforms.uOpacity,
+    uCam:{value:new V3()}, uSunL:{value:new V3(1,0,0)}, uDrift:{value:new THREE.Matrix3()}, uTime:{value:0}, uRin:{value:CLOUD_RIN}, uRout:{value:CLOUD_ROUT}, uMS:{value:1}, uFade:{value:1} },
+  vertexShader:`uniform float uMS; varying vec3 vP; void main(){ vP=position*uMS; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader:`precision highp float; precision highp sampler3D;
+    uniform sampler3D uVol; uniform float uCover,uFill,uOpacity,uRin,uRout,uTime,uFade; uniform vec3 uCam,uSunL; uniform mat3 uDrift; varying vec3 vP;
+    vec2 sph(vec3 ro,vec3 rd,float r){ float b=dot(ro,rd), c=dot(ro,ro)-r*r, h=b*b-c; if(h<0.) return vec2(-1.); h=sqrt(h); return vec2(-b-h,-b+h); }
+    float hash(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
+    float dens(vec3 p){
+      float r=length(p), h=(r-uRin)/(uRout-uRin); if(h<0.||h>1.) return 0.;
+      vec3 q=uDrift*p;
+      vec4 lo=texture(uVol,q*.85);                                   // big billows
+      float cov=mix(.78,.38,uCover);                                  // coverage slider -> threshold
+      float shape=lo.r + .18*(texture(uVol,q*.33+.5).r-.5);           // very low-frequency weather map
+      float grad=smoothstep(0.,.22,h)*(1.-smoothstep(.35,1.,h))*mix(.75,1.15,shape);   // flat base, rounded top
+      float d=smoothstep(cov,cov+.22,shape)*grad;
+      if(d<=0.) return 0.;
+      vec4 hi=texture(uVol,q*2.6+.31);
+      float erode=(hi.g*.6+hi.b*.4)*mix(.32,.05,h);                   // carve the rims more than the core
+      return clamp((d-erode*(1.-d)*1.2)*uFill*1.1,0.,1.);
+    }
+    void main(){
+      vec3 ro=uCam, rd=normalize(vP-uCam);
+      vec2 o=sph(ro,rd,uRout); if(o.y<0.) discard;
+      float t0=max(o.x,0.), t1=o.y;
+      vec2 i=sph(ro,rd,uRin);
+      if(i.x>0.){ t1=min(t1,i.x); }                                    // ray hits the ground: stop there
+      else if(i.y>0. && i.x<=0.){ t0=max(t0,i.y); }                    // camera below the base (inside ground sphere) -> ignore
+      if(t1<=t0) discard;
+      const int N=28; float dt=(t1-t0)/float(N), t=t0+dt*hash(gl_FragCoord.xy+uTime);
+      float T=1.; vec3 col=vec3(0.);
+      float cs=dot(rd,uSunL), hg=.62*(1.-.36)/pow(1.+.36-2.*.6*cs,1.5)*.5+.38;         // two-lobe Henyey-Greenstein, forward biased
+      for(int s=0;s<N;s++){
+        vec3 p=ro+rd*t; float d=dens(p);
+        if(d>.003){
+          float Ls=0.; vec3 lp=p;                                      // 3 steps towards the sun
+          for(int k=0;k<3;k++){ lp+=uSunL*.028; Ls+=dens(lp); }
+          float h=clamp((length(p)-uRin)/(uRout-uRin),0.,1.);
+          float beer=exp(-Ls*1.4), powder=1.-exp(-d*5.);
+          float day=smoothstep(-.25,.45,dot(normalize(p),uSunL));
+          vec3 sunC=vec3(1.,.97,.9)*(2.6*beer*mix(1.,powder,.5)*hg);
+          vec3 amb=mix(vec3(.50,.60,.82),vec3(.86,.91,1.),h)*1.0;      // sky-lit ambient, brighter at the top
+          vec3 lit=(sunC*day+amb*mix(.35,1.,day)) ;
+          lit*=mix(.72,1.,h);                                          // dark heavy bases
+          float a=1.-exp(-d*dt*22.);
+          col+=T*a*lit; T*=1.-a; if(T<.02) break;
+        }
+        t+=dt;
+      }
+      float op=uOpacity*uFade; float alpha=(1.-T)*op; if(alpha<.004) discard;
+      gl_FragColor=vec4(col*op,alpha);
+    }`
+});
+
+/* =====================================================================
+   PLANET FIELD — one height/biome function per planet, shared by the texture, the mesh and the scatter.
+   Everything is evaluated on the UNIT SPHERE direction d = normalize(p − centre): the planet centre is the origin of its own space.
+   ===================================================================== */
+function makeField(def, env){
+  const n1 = makeNoise(def.seed), n2 = makeNoise(def.seed + 77), n3 = makeNoise(def.seed + 191);
+  const { sea, temp, moist } = env;
+  const fbm = (x,y,z) => { let a=1,f=1,s=0,t=0; for (let i=0;i<4;i++){ s+=a*n1(x*f,y*f,z*f); t+=a; a*=.5; f*=2.05; } return s/t; };
+  const elev = (x,y,z) => fbm(x*1.5+3.1, y*1.5+1.7, z*1.5+9.3) * 1.9;
+  const polar = (x,y,z) => Math.abs(y) + .08*n2(x*3,y*3,z*3) - (.9 - Math.max(0,-temp)*.35);
+  const climate = (x,y,z) => ({ tmp: 1 - Math.abs(y)*1.15 + .25*n2(x*2.2, y*2.2+5, z*2.2) + temp, m: n2(x*1.8+40, y*1.8, z*1.8+11) + moist });
+  const F = { env };
+  F.height = (x,y,z) => elev(x,y,z) - sea;
+  F.radius = (x,y,z) => { const h = F.height(x,y,z); let r = 1 + .10*Math.max(0,h); if (polar(x,y,z) > 0) r = Math.max(r, 1.008); return r; };
+  F.classify = (d) => {
+    const h = F.height(d.x,d.y,d.z);
+    if (polar(d.x,d.y,d.z) > 0) return { h, kind: h > 0 ? 'snow' : 'ice' };
+    if (h <= 0) return { h, kind:'water' };
+    if (h < .035) return { h, kind:'beach' };
+    if (h > .7) return { h, kind:'snow' };
+    if (h > .5) return { h, kind:'rock' };
+    const { tmp, m } = climate(d.x,d.y,d.z);
+    let kind = 'meadow';
+    if (tmp < .2) kind = 'tundra'; else if (m < -.3 && tmp > .4) kind = 'desert'; else if (m > .12) kind = 'forest';
+    return { h, kind };
+  };
+  /* albedo in sRGB 0-255 → out[0..2] (smooth blends, no per-face colours) */
+  const WS = [102,212,230], WM = [59,149,222], WD = [34,92,178], SAND = [240,219,160];
+  const MEAD = [[115,163,99],[136,180,103],[153,194,112],[171,208,120]], FOR = [[62,126,72],[74,140,78]], DES = [[232,200,130],[214,172,102]], TUN = [[196,214,190],[226,238,228]];
+  const DRY = [[186,178,104],[206,192,118]], SOIL = [[134,98,68],[156,116,80]], MUD = [[96,82,52],[118,98,60]];
+  const ROCK = [[138,143,153],[108,113,124]], SNOW = [246,251,255], ICE = [223,241,255];
+  F.color = (x,y,z,o) => {
+    const h = F.height(x,y,z), mott = n3(x*9,y*9,z*9), fine = n3(x*26,y*26,z*26);
+    let r, g, b;
+    if (h <= 0) {                                                    // water: shallow → deep
+      const dpt = clamp01(-h/.5), a = smooth(0,.25,dpt), c = smooth(.2,.9,dpt);
+      r = mixv(mixv(WS[0],WM[0],a),WD[0],c); g = mixv(mixv(WS[1],WM[1],a),WD[1],c); b = mixv(mixv(WS[2],WM[2],a),WD[2],c);
+      const foam = smooth(.04,0,-h)*.55; r = mixv(r,255,foam); g = mixv(g,255,foam); b = mixv(b,255,foam);
+      const k = 1 + fine*.05; r*=k; g*=k; b*=k;
+    } else {
+      const { tmp, m } = climate(x,y,z);
+      const gm = clamp01((fbm(x*4.5,y*4.5,z*4.5)+.45)*1.3)*3, gi = Math.min(2, gm|0), gf = gm-gi;
+      const t2 = clamp01(mott*.8+.5);
+      // regional fields (large scale) decide WHICH biome a place is; they are independent of the latitude climate
+      const reg = n2(x*1.25+31,y*1.25+7,z*1.25+19), soilN = n3(x*2.0+13,y*2.0+5,z*2.0+71), pat = n3(x*6+2,y*6,z*6), ridge = 1-Math.abs(n1(x*7+4,y*7,z*7+9))*2;
+      const fw = smooth(0,.3,m-.02), dw = Math.max(smooth(-.2,-.5,m)*smooth(.3,.5,tmp), smooth(.2,.4,reg)*smooth(.05,.35,tmp)), tw = smooth(.3,.08,tmp);
+      let c = mix3(mix3(MEAD[gi],MEAD[gi+1],gf), mix3(FOR[0],FOR[1],t2), fw);                       // lush grass -> forest
+      c = mix3(c, mix3(DRY[0],DRY[1],t2), smooth(.1,.38,reg)*(1-fw)*(1-dw));                         // dry yellow grassland
+      c = mix3(c, mix3(DES[0],DES[1],clamp01(t2*.5+ridge*.5)), dw);                                  // desert with dune ridges
+      c = mix3(c, mix3(SOIL[0],SOIL[1],t2), smooth(.1,.3,soilN)*(1-dw*.6)*.9);                       // bare soil patches
+      c = mix3(c, mix3(MUD[0],MUD[1],t2), smooth(.02,.22,-soilN)*smooth(-.1,.2,m)*smooth(-.05,.3,pat+.1)*.75);   // muddy grass
+      c = mix3(c, mix3(TUN[0],TUN[1],t2), tw);                                                        // cold tundra
+      c = mix3(c, SNOW, smooth(.18,-.08,tmp)*smooth(-.1,.4,mott+.2));                                 // snowy patches in the cold
+      const sh = smooth(.16,.0,h), wet = smooth(.035,.0,h);                                           // shore: grass -> dry sand -> damp sand -> shallow water
+      c = mix3(c, mix3([226,206,150],SAND,smooth(.0,.1,h)), sh*.95); c = mix3(c, [196,170,118], wet*.8);
+      const rw = smooth(.42,.6,h), rk = clamp01((h-.5)/.22); c = mix3(c, mix3(ROCK[0],ROCK[1],rk), rw);
+      c = mix3(c, SNOW, smooth(.66,.78,h));
+      const k = 1 + mott*.10 + fine*.06 + (dw>.3 ? ridge*.05*dw : 0); r = c[0]*k; g = c[1]*k; b = c[2]*k;
+    }
+    const pv = polar(x,y,z), pw = smooth(-.02,.05,pv);                // polar caps
+    if (pw > 0) { const cc = h > 0 ? SNOW : ICE; r = mixv(r,cc[0],pw); g = mixv(g,cc[1],pw); b = mixv(b,cc[2],pw); }
+    o[0] = r; o[1] = g; o[2] = b;
+  };
+  return F;
+}
+
+/* =====================================================================
+   CUBE-MAP ALBEDO — one unified texture per planet, sampled by DIRECTION (no UV seams, no pole pinching).
+   The mesh is a rounded cube ("cube-sphere"): 6 grids pushed onto the sphere, far fewer triangles than a lat/long sphere.
+   ===================================================================== */
+const FACE_DIR = [ (s,t) => [1,-t,-s], (s,t) => [-1,-t,s], (s,t) => [s,1,t], (s,t) => [s,-1,-t], (s,t) => [s,-t,1], (s,t) => [-s,-t,-1] ];   // GL cube-face convention
+function paintFace(F, data, S, face, r0, r1){
+  const o = [0,0,0,0], fd = FACE_DIR[face];
+  for (let row = r0; row < r1; row++) { const t = (row+.5)/S*2-1;
+    for (let col = 0; col < S; col++) {
+      const s = (col+.5)/S*2-1, d = fd(s,t), l = 1/Math.hypot(d[0],d[1],d[2]); o[3] = 0;
+      F.color(d[0]*l, d[1]*l, d[2]*l, o); const i = (row*S+col)*4;
+      data[i] = o[0] < 0 ? 0 : o[0] > 255 ? 255 : o[0]; data[i+1] = o[1] < 0 ? 0 : o[1] > 255 ? 255 : o[1]; data[i+2] = o[2] < 0 ? 0 : o[2] > 255 ? 255 : o[2]; data[i+3] = Math.max(0, Math.min(255, o[3]*255));
+    } }
+}
+function makeCubeTex(datas, S){
+  const ct = new THREE.CubeTexture(datas.map(d => new THREE.DataTexture(d, S, S, THREE.RGBAFormat)));
+  ct.colorSpace = THREE.SRGBColorSpace; ct.generateMipmaps = true; ct.minFilter = THREE.LinearMipmapLinearFilter; ct.magFilter = THREE.LinearFilter; ct.anisotropy = MAX_ANISO; ct.needsUpdate = true;
+  return ct;
+}
+function paintPlanetCube(F, S){ const datas = []; for (let f = 0; f < 6; f++) { const d = new Uint8Array(S*S*4); paintFace(F, d, S, f, 0, S); datas.push(d); } return makeCubeTex(datas, S); }
+/* close-up upgrade for the hero planet: repaint at 1024² per face, 24 rows per frame so the page never stalls */
+async function upgradeTexture(pl){
+  if (pl.hiRes || pl.upgrading || !pl.def.hero) return; pl.upgrading = true; const token = pl.token, S = 1024, datas = [];
+  for (let f = 0; f < 6; f++) { const d = new Uint8Array(S*S*4); datas.push(d);
+    for (let r = 0; r < S; r += 24) { if (pl.token !== token) { pl.upgrading = false; return; } paintFace(pl.field, d, S, f, r, Math.min(S, r+24)); await new Promise(res => requestAnimationFrame(res)); } }
+  if (pl.token !== token) { pl.upgrading = false; return; }
+  const u = pl.terrain.material.userData.uCube, old = u.value; u.value = makeCubeTex(datas, S); old.dispose();
+  texBytes['planet ' + pl.def.name] = 6*S*S*4*1.33; pl.hiRes = true; pl.upgrading = false;
+}
+/* Lambert lighting + albedo (and an optional glow mask in alpha) read from the cube map by object-space direction */
+/* Ground detail (hero only): two tileable OPD textures sampled triplanar in object space (no seams/pinch, mip-mapped):
+   a macro "grass / dry dirt patches" map recolours grassy land into patches, a hand-painted leaf map adds fine blade detail. */
+const waterT = { value:0 }, swT = { value:0 }, vhU = { value:800 }, duckU = { value:Array.from({length:6}, () => new THREE.Vector3()) };
+const _tl = new THREE.TextureLoader();
+const groundTex = (f) => { const t = _tl.load('assets/opd/ground/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = MAX_ANISO; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t; };
+const GROUND = { macro:groundTex('ground-grass-dirt-patches-macro.jpg'), leaf:groundTex('ground-grass-painted-leaves-detail.jpg') };
+function planetMaterial(cubeTex, glow, faceted, detail){
+  const uCube = { value:cubeTex }, uGlow = { value:glow }, uDet = { value:detail ? 1 : 0 }, m = new THREE.MeshLambertMaterial({ flatShading:!!faceted }); m.userData.uCube = uCube;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uCube = uCube; sh.uniforms.uGlow = uGlow; sh.uniforms.uDet = uDet; sh.uniforms.uWT = waterT; sh.uniforms.uDuck = duckU; sh.uniforms.uMacro = { value:GROUND.macro }; sh.uniforms.uLeaf = { value:GROUND.leaf };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjDir;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjDir = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat hs3(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }\nfloat vn3(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(hs3(i),hs3(i+vec3(1,0,0)),f.x),mix(hs3(i+vec3(0,1,0)),hs3(i+vec3(1,1,0)),f.x),f.y), mix(mix(hs3(i+vec3(0,0,1)),hs3(i+vec3(1,0,1)),f.x),mix(hs3(i+vec3(0,1,1)),hs3(i+vec3(1,1,1)),f.x),f.y), f.z); }\nuniform vec3 uDuck[6];\nuniform samplerCube uCube; uniform sampler2D uMacro, uLeaf; uniform float uGlow, uDet, uWT; varying vec3 vObjDir;\nvec3 tri(sampler2D t, vec3 p, vec3 w){ return texture2D(t,p.yz).rgb*w.x + texture2D(t,p.zx).rgb*w.y + texture2D(t,p.xy).rgb*w.z; }')
+      .replace('#include <map_fragment>', `vec3 dn = normalize(vObjDir); vec4 cubeTx = textureCube(uCube, dn); vec3 alb = cubeTx.rgb;
+      if (uDet > .5) {
+        vec3 w = pow(abs(dn), vec3(4.)); w /= (w.x+w.y+w.z);
+        float grass = smoothstep(.015, .11, alb.g - max(alb.r, alb.b*.9));               // green land only (not sea, sand, snow)
+        vec3 mac = tri(uMacro, dn*2.3, w), det = tri(uLeaf, dn*9., w);
+        alb = mix(alb, mac*vec3(.95,1.0,.9), grass*.3);                                   // grass / dry-dirt patches
+        float dl = dot(det, vec3(.3,.59,.11));
+        alb *= mix(1., clamp(dl/.2, .45, 1.7), (grass*.8 + .15*(1.-smoothstep(.0,.08, alb.b - max(alb.r,alb.g))))*.75);   // none on open water                     // fine painted leaves
+        float gk = grass;                                                                  // --- OPD look: brighter, saturated grass + new growth + ground flowers
+        float pch = vn3(dn*7.)*.6 + vn3(dn*16.+5.)*.4;
+        float fresh = smoothstep(.48,.7,pch)*gk;
+        alb = mix(alb, mix(vec3(.55,.80,.20), vec3(.88,.80,.24), smoothstep(.55,.85,vn3(dn*11.+9.))), fresh*.6);
+        alb = mix(vec3(dot(alb, vec3(.3,.59,.11))), alb, 1. + .5*gk) * (1. + .38*gk);
+        vec3 fp = dn*46.; vec3 ci = floor(fp); float fpx = length(fwidth(fp));
+        float fmask = smoothstep(.5,.62, vn3(dn*9.+21.))*gk*(1.-smoothstep(.16,.42,fpx));
+        if (fmask > .01) {
+          vec3 cc = ci + .3 + .4*vec3(hs3(ci), hs3(ci+7.3), hs3(ci+3.1)); vec3 dv = fp - cc; dv -= dn*dot(dv, dn);
+          vec3 t1 = normalize(cross(dn, vec3(.3,1.,.2))), t2 = cross(dn, t1);
+          float ang = atan(dot(dv, t2), dot(dv, t1)), rad = .15 + .05*cos(ang*5.), dd = length(dv);
+          float here = step(.7, hs3(ci+1.7)); float hc = hs3(ci+4.4);
+          vec3 fc = hc < .4 ? vec3(1.,.97,.86) : (hc < .7 ? vec3(1.,.78,.22) : vec3(.98,.55,.70));
+          alb = mix(alb, fc, smoothstep(rad, rad*.6, dd)*here*fmask*.92);
+          alb = mix(alb, vec3(1.,.78,.15), smoothstep(.055,.03,dd)*here*fmask);
+        }
+      }
+      if (uDet > .5) {                                                                    // living water: layered, domain-warped sine swells + bright crests
+        float wat = smoothstep(.3,.42, alb.b - alb.r);
+        if (wat > .01) {
+          vec3 ta = normalize(cross(dn, vec3(.3,1.,.2))), tb = cross(dn, ta); float bo = .04;                    // blur depth widely: no grain reaches the water
+          float gs = (textureCube(uCube, normalize(dn+ta*bo)).g + textureCube(uCube, normalize(dn-ta*bo)).g + textureCube(uCube, normalize(dn+tb*bo)).g + textureCube(uCube, normalize(dn-tb*bo)).g + alb.g)*.2;
+          float dep = 1. - clamp((gs - .10)/.56, 0., 1.);                                                         // 0 = shore, 1 = deep middle
+          vec3 ww = pow(abs(dn), vec3(4.)); ww /= (ww.x+ww.y+ww.z);
+          float nzA = dot(tri(uMacro, dn*2. + vec3(0.,uWT*.01,0.), ww), vec3(.33,.34,.33));
+          float nzB = dot(tri(uMacro, dn*2. + vec3(4.,1.2,2.8) - vec3(uWT*.008), ww), vec3(.33,.34,.33));
+          // 1) smooth colour blend deep blue -> sea blue -> turquoise -> pale shallows (replaces the grainy texture colour)
+          vec3 deepC = vec3(.02,.17,.52), midC = vec3(.07,.40,.80), shalC = vec3(.46,.83,.92);
+          vec3 wc = mix(shalC, midC, smoothstep(.06,.46,dep)); wc = mix(wc, deepC, smoothstep(.3,.78,dep));
+          alb = mix(alb, wc, 1.*wat);
+          // 2) open-water ripples (the soft noisy-line look), only in the middle of the water
+          float mid = smoothstep(.32,.62,dep);
+          float la = dot(tri(uMacro, dn*4. + vec3(uWT*.02,0.,0.), ww), vec3(.33,.34,.33)), lb = dot(tri(uMacro, dn*4. + 3. - vec3(0.,uWT*.017,0.), ww), vec3(.33,.34,.33));
+          float lines = 1. - smoothstep(.0, .12 + fwidth(la-lb)*2., abs(la-lb));
+          alb = mix(alb, vec3(.10,.44,.86), lines*.07*mid*wat);
+          // 3) swells roll IN toward the coast: soft white pulses only in the shallow strip, broken up by cloud noise
+          float shore = 1. - smoothstep(.05,.42,dep);
+          float fr = fract(dep*8. + uWT*.5 + (nzA-.4)*1.3);
+          float wv = smoothstep(.0,.32,fr)*(1. - smoothstep(.32,.66,fr));
+          wv *= shore * smoothstep(.12,.42,nzB+.12);
+          float wash = (1. - smoothstep(.0,.08,dep))*(.5 + .2*sin(uWT*.9 + nzA*6.));                            // soft foam where water meets land
+          alb = mix(alb, vec3(.95,.99,1.), clamp(wv*.55 + wash*.5, 0., 1.)*wat);
+          float rp = 0.;                                                                                           // OPD pond ripples: rings spreading from each duck, broken by the cloud noise
+          for (int i = 0; i < 6; i++) { float cd = dot(dn, uDuck[i]); if (cd > .996) { float r = acos(min(cd, 1.));
+            for (int q = 0; q < 2; q++) { float k = fract(uWT*.2 + float(i)*.31 + float(q)*.5); float w = .0025 + fwidth(r)*1.5; rp += (1. - smoothstep(0., w, abs(r - (.007 + k*.05)))) * (1. - k); } } }
+          alb = mix(alb, vec3(.92,.98,1.), clamp(rp*(.3 + .7*smoothstep(.28,.58,nzB))*.75, 0., 1.)*wat);
+        }
+      }
+      diffuseColor.rgb *= alb; float glowK = cubeTx.a * uGlow;`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * glowK * 1.5;');
+  };
+  return m;
+}
+/* rounded-cube mesh with (optionally) displaced vertices and analytic normals */
+function planetGeometry(F, N){
+  const g = cubeSphereGeometry(N); if (F.flat) return g;
+  const pos = g.attributes.position, nor = g.attributes.normal, d = new V3(), t1 = new V3(), t2 = new V3(), p0 = new V3(), p1 = new V3(), p2 = new V3(), n = new V3(), E = .012;
+  const at = (v) => { v.normalize(); const r = F.radius(v.x,v.y,v.z); v.multiplyScalar(r); };
+  for (let i = 0; i < pos.count; i++) {
+    d.fromBufferAttribute(pos, i).normalize();
+    t1.crossVectors(d, Math.abs(d.y) < .95 ? UP : new V3(1,0,0)).normalize(); t2.crossVectors(d, t1);
+    p0.copy(d); at(p0); p1.copy(d).addScaledVector(t1,E); at(p1); p2.copy(d).addScaledVector(t2,E); at(p2);
+    n.crossVectors(p1.sub(p0), p2.sub(p0)).normalize(); if (n.dot(d) < 0) n.negate();
+    pos.setXYZ(i, p0.x, p0.y, p0.z); nor.setXYZ(i, n.x, n.y, n.z);
+  }
+  g.computeBoundingSphere(); return g;
+}
+
+/* =====================================================================
+   MOON FIELDS — 8 different sci-fi worlds. Each is a colour function of the unit direction (+ a glow mask in o[3]).
+   Moons are cheap by design: 12×12 rounded-cube (1.7k tris), a 192² cube map, no vegetation, no life.
+   ===================================================================== */
+const h3 = (x,y,z,k) => { let h = Math.imul(x|0,374761393) ^ Math.imul(y|0,668265263) ^ Math.imul(z|0,1274126177) ^ Math.imul(k,1597334677); h = Math.imul(h ^ (h>>>13), 1274126177); return ((h ^ (h>>>16))>>>0)/4294967296; };
+function craterHeight(x,y,z,sc,k){
+  x *= sc; y *= sc; z *= sc; const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z); let h = 0;
+  for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const cx = ix+dx, cy = iy+dy, cz = iz+dz, px = cx + .15 + .7*h3(cx,cy,cz,k) - x, py = cy + .15 + .7*h3(cx,cy,cz,k+1) - y, pz = cz + .15 + .7*h3(cx,cy,cz,k+2) - z;
+    if (h3(cx,cy,cz,k+4) > .62) continue; const r = .2 + .3*h3(cx,cy,cz,k+3), d = Math.sqrt(px*px+py*py+pz*pz)/r;
+    if (d < 1) h -= (1-d*d)*.9; else if (d < 1.4) h += Math.exp(-Math.pow((d-1.08)*7,2))*.55; }
+  return h;
+}
+const pal = (stops, t) => { t = clamp01(t)*(stops.length-1); const i = Math.min(stops.length-2, t|0), f = t-i, a = stops[i], b = stops[i+1]; return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, a[2]+(b[2]-a[2])*f]; };
+const mix3 = (a,b,t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
+function moonField(style, seed){
+  const n = makeNoise(seed), m = makeNoise(seed+17), F = { flat:false, glow:0, radius:() => 1 };
+  const fb = (x,y,z,oct=4) => { let a=1,f=1,s=0,t=0; for (let i=0;i<oct;i++){ s+=a*n(x*f,y*f,z*f); t+=a; a*=.5; f*=2.07; } return s/t; };
+  const put = (o,c,k=1) => { o[0]=c[0]*k; o[1]=c[1]*k; o[2]=c[2]*k; };
+  if (style === 'hills') {
+    const H = (x,y,z) => fb(x*1.7+2,y*1.7,z*1.7,4);
+    F.radius = (x,y,z) => 1 + .085*H(x,y,z);
+    F.color = (x,y,z,o) => { const h = H(x,y,z), t = smooth(-.25,.3,h);
+      let c = mix3([72,138,64],[148,200,92], t); c = mix3(c,[196,222,120], smooth(.18,.32,h)*.7); c = mix3(c,[150,140,128], smooth(.3,.42,h)); put(o, c, 1+.08*fb(x*14,y*14,z*14,2)); };
+  } else if (style === 'dunes') {
+    const R = (x,y,z) => { const r = 1-Math.abs(fb(x*2.4,y*2.4,z*2.4,3))*3.2; return Math.max(0,r); };
+    F.radius = (x,y,z) => 1 + .07*R(x,y,z)*R(x,y,z) + .02*fb(x*5,y*5,z*5,2);
+    F.color = (x,y,z,o) => { const r = R(x,y,z); let c = mix3([214,158,116],[244,206,160], r); c = mix3(c,[170,108,80], smooth(.05,0,r)*.6); put(o, c, 1+.06*fb(x*16,y*16,z*16,2)); };
+  } else if (style === 'crater') {
+    const C = (x,y,z) => craterHeight(x,y,z,2.1,1)*.75 + craterHeight(x,y,z,4.6,9)*.35;
+    F.radius = (x,y,z) => 1 + .045*C(x,y,z) + .03*fb(x*1.4,y*1.4,z*1.4,3);
+    F.color = (x,y,z,o) => { const mare = smooth(.02,.2,fb(x*1.2+5,y*1.2,z*1.2,3)), base = mixv(170,128,mare) + 14*fb(x*9,y*9,z*9,3), h = C(x,y,z) + craterHeight(x,y,z,12,21)*.2;
+      put(o, [base, base*.985, base*.96], 1+.3*h); };
+  } else if (style === 'ice') {
+    const R = (x,y,z) => 1-Math.abs(n(x*2.6,y*2.6,z*2.6))*2.6;
+    F.radius = (x,y,z) => 1 + .05*Math.max(0,R(x,y,z)) + .02*fb(x*1.5,y*1.5,z*1.5,3) + .012*craterHeight(x,y,z,3,4);
+    F.color = (x,y,z,o) => { const t = fb(x*2,y*2,z*2,4), crack = Math.min(1, (1-smooth(0,.05,Math.abs(n(x*3.2,y*3.2,z*3.2)))) + .6*(1-smooth(0,.04,Math.abs(m(x*7,y*7,z*7)))));
+      let c = mix3([222,240,253],[168,204,238], smooth(-.2,.35,t)); c = mix3(c,[92,152,208], crack*.85); put(o, c); };
+  } else if (style === 'europa') {
+    const hh = (a,b,c,q) => { const v = Math.sin(a*127.1 + b*311.7 + c*74.7 + q*19.3)*43758.5453; return v - Math.floor(v); };
+    const cell = (x,y,z) => { const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z); let f1 = 9, f2 = 9, id = 0;      // F1/F2 voronoi -> plate edges
+      for (let dx=-1; dx<=1; dx++) for (let dy=-1; dy<=1; dy++) for (let dz=-1; dz<=1; dz++) { const cx = ix+dx, cy = iy+dy, cz = iz+dz;
+        const px = cx + hh(cx,cy,cz,1), py = cy + hh(cx,cy,cz,2), pz = cz + hh(cx,cy,cz,3), d = Math.hypot(px-x, py-y, pz-z);
+        if (d < f1) { f2 = f1; f1 = d; id = hh(cx,cy,cz,4); } else if (d < f2) f2 = d; }
+      return [f2 - f1, id]; };
+    const warp = (x,y,z,k) => [x + k*m(x*2.3,y*2.3,z*2.3), y + k*m(x*2.3+9,y*2.3,z*2.3), z + k*m(x*2.3,y*2.3+5,z*2.3)];
+    const plates = (x,y,z) => { const w = warp(x,y,z,.22); return cell(w[0]*2.5, w[1]*2.5, w[2]*2.5); };
+    F.radius = (x,y,z) => { const p = plates(x,y,z); return 1 + .018*smooth(0,.14,p[0]) + .012*(p[1]-.5) + .02*fb(x*1.4,y*1.4,z*1.4,3); };      // plates stand slightly proud of the cracks
+    F.color = (x,y,z,o) => { const p = plates(x,y,z), w2 = warp(x+3,y,z,.3), fine = cell(w2[0]*6.5, w2[1]*6.5, w2[2]*6.5), id = p[1];
+      let c = mix3([168,190,210],[224,233,241], smooth(.1,.9,id*.6 + .4*fb(x*3,y*3,z*3,3)+.2));                         // each plate its own cool tone
+      c = mix3(c, [244,241,236], smooth(.15,.75,fb(x*1.7+2,y*1.7,z*1.7,3)+.5)*.55); c = mix3(c, [232,190,150], smooth(.5,1.,fb(x*1.3+8,y*1.3,z*1.3,3)+.5)*.45);                           // some plates stained warm
+      const crack = 1 - smooth(0,.2,p[0]), hair = (1 - smooth(0,.09,fine[0]))*.3;
+      c = mix3(c, [224,160,118], Math.min(1, crack*.6 + hair*.25)); c = mix3(c, [170,110,80], crack*crack*.15);
+      put(o, c, 1 + .07*fb(x*34,y*34,z*34,2)); };
+  } else if (style === 'dwarf') {
+    F.radius = (x,y,z) => 1 + .05*fb(x*2,y*2,z*2,4) + .02*craterHeight(x,y,z,3.4,12);
+    F.color = (x,y,z,o) => { const cap = smooth(-.35,-.62, y + .18*fb(x*3,y*3,z*3,3)) + smooth(.62,.82, y + .12*fb(x*3+4,y*3,z*3,3)) + .8*smooth(.3,.5,fb(x*3+9,y*3,z*3,3)) * .5,
+        mt = smooth(-.35,.45,fb(x*2.2,y*2.2,z*2.2,4)), rust = mt < .5 ? mix3([150,88,64],[206,134,98], mt*2) : mix3([206,134,98],[246,236,226], (mt-.5)*2*smooth(.0,.7,fb(x*1.5+6,y*1.5,z*1.5,3)+.45));
+      put(o, mix3(rust,[240,238,230], Math.min(1,cap)), 1+.08*fb(x*14,y*14,z*14,2)); };
+  } else if (style === 'lava') {
+    F.glow = 1;
+    F.radius = (x,y,z) => 1 - .07*craterHeight(x,y,z,2.3,5)*.7 + .03*fb(x*2,y*2,z*2,3);              // volcanic domes
+    F.color = (x,y,z,o) => { const c1 = 1-smooth(0,.065,Math.abs(n(x*2.5,y*2.5,z*2.5))), c2 = 1-smooth(0,.05,Math.abs(m(x*6,y*6,z*6))), crack = Math.min(1, c1 + c2*.6), base = 30 + 20*fb(x*5,y*5,z*5,3);
+      put(o, mix3([base,base*.85,base*.9], mix3([255,90,20],[255,214,96],crack*crack), crack)); o[3] = crack; };
+  } else if (style === 'mesa') {
+    const T = (x,y,z) => { const h = fb(x*1.9,y*1.9,z*1.9,3); return Math.floor((h+.5)*5)/5; };
+    F.radius = (x,y,z) => 1 + .09*T(x,y,z) - .05*(1-smooth(0,.05,Math.abs(n(x*2,y*4,z*2))));         // stepped terraces + canyon cuts
+    F.color = (x,y,z,o) => { const t = T(x,y,z), can = 1-smooth(0,.05,Math.abs(n(x*2,y*4,z*2)));
+      let c = pal([[118,58,40],[170,84,54],[210,134,84],[232,170,116]], t*1.6+.1); c = mix3(c,[70,34,26], can*.6); put(o, c, 1+.05*fb(x*16,y*16,z*16,2)); };
+  } else if (style === 'crystal') {
+    const Q = (x,y,z) => Math.floor((fb(x*2.2,y*2.2,z*2.2,3)+.5)*7)/7;
+    F.radius = (x,y,z) => 1 + .11*Q(x,y,z);                                                           // flat-shaded, quantised: geometric
+    F.color = (x,y,z,o) => { const q = Q(x,y,z); put(o, pal([[84,52,140],[140,84,196],[196,140,236],[236,214,255]], q*1.3)); };
+  } else {                                                                                            // spore: soft lumpy teal, a few faint spots
+    F.glow = .35;
+    F.radius = (x,y,z) => 1 + .06*fb(x*1.6+2,y*1.6,z*1.6,3) + .02*craterHeight(x,y,z,4,7);
+    F.color = (x,y,z,o) => { const base = mix3([52,112,104],[98,176,156], smooth(-.2,.3,fb(x*2,y*2,z*2,4))), tl = smooth(.15,.32,fb(x*3+5,y*3,z*3,3)), dot = smooth(.62,.7,n(x*12,y*12,z*12));
+      let c = mix3(base,[150,190,120], tl*.45); c = mix3(c,[196,226,176], dot*.6); put(o, c, 1 + .05*fb(x*22,y*22,z*22,2)); o[3] = dot*.35; }
+  }
+  return F;
+}
+function ringTexture(col){
+  const W = 256, d = new Uint8Array(W*4);
+  for (let i = 0; i < W; i++) { const f = i/(W-1); let a = .5 + .28*Math.sin(f*17) + .16*Math.sin(f*41+1.3); a *= smooth(0,.08,f)*smooth(1,.9,f); if (f > .5 && f < .56) a *= .12;
+    const k = .8 + .2*Math.sin(f*70); d[i*4] = col[0]*k; d[i*4+1] = col[1]*k; d[i*4+2] = col[2]*k; d[i*4+3] = 255*clamp01(a); }
+  const t = new THREE.DataTexture(d, W, 1, THREE.RGBAFormat); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+}
+function ringMesh(col){
+  const inner = 1.45, outer = 2.2, g = new THREE.RingGeometry(inner, outer, 72, 1), p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) uv.setXY(i, (Math.hypot(p.getX(i), p.getY(i)) - inner)/(outer-inner), .5);
+  g.rotateX(-Math.PI/2);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map:ringTexture(col), transparent:true, side:THREE.DoubleSide, depthWrite:false })); m.userData.kind = 'ring'; return m;
+}
+
+/* =====================================================================
+   THE SYSTEM: ONE hero planet + 8 moons, each on its own orbit
+   ===================================================================== */
+const systemRoot = new THREE.Group(); scene.add(systemRoot);
+
+
+
+const atmoMat = (col) => new THREE.ShaderMaterial({ side:THREE.BackSide, transparent:true, depthWrite:false, uniforms:{ uK:{value:1}, uCol:{value:new THREE.Color(col)} },
+  vertexShader:'varying vec3 vN; void main(){ vN=normalize(normalMatrix*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  fragmentShader:'uniform float uK; uniform vec3 uCol; varying vec3 vN; void main(){ float d=clamp(-vN.z*2.3,0.0,1.0); float i=pow(d,2.2)*0.8*uK; gl_FragColor=vec4(uCol,i); }' });
+const atmoGeo = new THREE.SphereGeometry(1.13, 48, 32);
+
+const PLANETS = [];
+const orbitK = { value:1 };                            // shared fade (zoom distance + slider)
+function orbitLine(a, b){                             // a hairline (1px) ellipse that fades out along its length behind the moon — like Frame 2
+  const N = 360, pos = new Float32Array(N*3), ang = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const t = i/N*Math.PI*2; pos[i*3] = Math.cos(t)*a; pos[i*3+2] = Math.sin(t)*b; ang[i] = t; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos,3)); g.setAttribute('aAng', new THREE.BufferAttribute(ang,1));
+  const m = new THREE.ShaderMaterial({ transparent:true, depthWrite:false, uniforms:{ uAng:{value:0}, uK:orbitK, uCol:{value:new THREE.Color(0xb4c8f5)} },
+    vertexShader:'attribute float aAng; varying float vA; uniform float uAng; void main(){ float d=mod(uAng-aAng,6.2831853)/6.2831853; vA=pow(1.-d,2.2); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader:'uniform float uK; uniform vec3 uCol; varying float vA; void main(){ gl_FragColor=vec4(uCol,(.05+.42*vA)*uK); }' });
+  const l = new THREE.LineLoop(g, m); l.userData.kind = 'orbit'; l.frustumCulled = false; return l;
+}
+const picks = [];
+const idxSeed = (pl, li) => pl.idx*3.7 + li*11.3;
+
+const atmoGeoLow = new THREE.SphereGeometry(1.13, 28, 18);
+function createPlanet(def, idx){
+  const pivot = new THREE.Group(); pivot.rotation.set(def.tiltX, def.tiltY || 0, def.tiltZ); systemRoot.add(pivot);
+  const ring = orbitLine(Math.max(.1,def.orbit)*(def.ex || 1), Math.max(.1,def.orbit)); ring.visible = !def.hero; pivot.add(ring);
+  const holder = new THREE.Group(); pivot.add(holder);
+  const body = new THREE.Group(); body.scale.setScalar(def.R); body.rotation.z = def.axial; holder.add(body);
+  const spin = new THREE.Group(); body.add(spin);
+  const cloudsG = new THREE.Group(); body.add(cloudsG);
+  const atmo = new THREE.Mesh(def.hero ? atmoGeo : atmoGeoLow, atmoMat(def.hero ? def.c1 : def.c)); if (def.hero) atmo.material.uniforms.uCol.value.lerp(new THREE.Color(0x9cc6ff), .55); body.add(atmo);
+  if (def.ring) { const rm = ringMesh(def.ringCol || [226,208,178]); rm.rotation.z = .42; rm.rotation.x = .25; body.add(rm); }
+  let pick = null; if (!def.hero) { pick = new THREE.Mesh(new THREE.SphereGeometry(def.R*1.4, 16, 12), new THREE.MeshBasicMaterial()); pick.material.visible = false; pick.userData.idx = idx; holder.add(pick); picks.push(pick); }
+  const pl = { def, idx, pivot, ring, holder, body, spin, cloudsG, atmo, pick, angle:def.phase0, near:false, glow:1, cloud:null, cloudRot:0, life:null, actors:[], birds:[], eco:{}, terrain:null, updateLife:null };
+  PLANETS.push(pl); return pl;
+}
+
+
+/* ---------------------------------------------------------------------
+   GLASS-GLOBE satellites: a cheap "clear glass" look (no transmission pass, no env map): two fresnel shells + a spinning logo coin inside.
+   --------------------------------------------------------------------- */
+const glassL = { value:new V3(.4,.6,.7) };
+function logoTexture(p){
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0,0,256,256); gr.addColorStop(0,p.c1); gr.addColorStop(1,p.c2); g.fillStyle = gr; g.fillRect(0,0,256,256);
+  g.fillStyle = 'rgba(255,255,255,.16)'; g.beginPath(); g.arc(128,128,116,0,6.283); g.fill();
+  g.fillStyle = '#fff'; g.font = 'bold ' + (p.glyph.length > 1 ? 118 : 170) + 'px system-ui, Segoe UI, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(p.glyph, 128, 140);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = MAX_ANISO; return t;
+}
+const glassMat = (back, tint) => new THREE.ShaderMaterial({
+  transparent:true, depthWrite:false, side:THREE.FrontSide,
+  blending:THREE.CustomBlending, blendEquation:THREE.AddEquation, blendSrc:THREE.OneFactor, blendDst:THREE.OneMinusSrcAlphaFactor, blendSrcAlpha:THREE.OneFactor, blendDstAlpha:THREE.OneMinusSrcAlphaFactor,
+  uniforms:{ uL:glassL, uTint:{ value:new THREE.Color(tint) } },
+  vertexShader:`varying vec3 vN, vV; void main(){ vec4 mv=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vV=-mv.xyz; gl_Position=projectionMatrix*mv; }`,
+  // THICK-WALLED hollow glass ball, traced analytically per pixel on the unit sphere (outer R=1, inner R=RI):
+  // air -> glass (Snell) -> inner wall glass -> air (Snell + Fresnel + total internal reflection) -> across the hollow -> far inner wall air -> glass -> far outer wall glass -> air.
+  // Path length inside the glass gives Beer-Lambert tint; the exit ray is bent differently per colour channel (dispersion).
+  fragmentShader:`uniform vec3 uL,uTint; varying vec3 vN,vV;
+    vec3 env(vec3 d){
+      vec3 L=normalize(uL);
+      vec3 c=mix(vec3(.16,.22,.36), vec3(.62,.78,1.), pow(clamp(d.y*.5+.5,0.,1.),1.3));
+      c*=mix(.5,1.,smoothstep(-.4,.08,d.y));
+      float z=step(0.,d.z);
+      c+=vec3(1.,.98,.95)*smoothstep(.22,.08,abs(d.x+.55))*smoothstep(.7,.4,abs(d.y-.15))*z*1.3;
+      c+=vec3(.85,.93,1.)*smoothstep(.10,.06,abs(d.x-.62))*smoothstep(.5,.4,abs(d.y-.05))*z*1.2;
+      c+=vec3(1.,.95,.85)*smoothstep(.975,.992,dot(d,L))*4.;
+      c+=vec3(1.,.62,.35)*smoothstep(.2,.9,dot(d,-L))*.25;
+      return c;
+    }
+    vec3 rf(vec3 I, vec3 N, float eta){ vec3 r=refract(I,N,eta); return dot(r,r)<.001 ? reflect(I,N) : r; }
+    void main(){
+      const float RI=.78;
+      vec3 I=-normalize(vV), N1=normalize(vN), L=normalize(uL);
+      float c1=clamp(dot(N1,-I),0.,1.), sinT=sqrt(1.-c1*c1), F=.04+.96*pow(1.-c1,5.);
+      vec3 refl=env(reflect(I,N1));
+      vec3 T1=rf(I,N1,1./1.5);
+      float b=dot(N1,T1), t1=-b-sqrt(max(b*b-(1.-RI*RI),0.));
+      vec3 Q1=N1+T1*t1, nq=Q1/RI;
+      float ci=clamp(-dot(T1,nq),0.,1.), Fi=clamp(.04+1.1*pow(1.-ci,3.),0.,1.);
+      vec3 T2=rf(T1,nq,1.5), Rr=reflect(T1,nq);
+      float t2=-2.*dot(Q1,T2); vec3 Q2=Q1+T2*t2, nq2=Q2/RI;
+      vec3 T3=rf(T2,-nq2,1./1.5);
+      float b3=dot(Q2,T3), s3=-b3+sqrt(max(b3*b3-(dot(Q2,Q2)-1.),0.)); vec3 Q3=Q2+T3*s3, nq3=normalize(Q3);
+      vec3 Dr=rf(T3,-nq3,1.49), Dg=rf(T3,-nq3,1.5), Db=rf(T3,-nq3,1.53);
+      vec3 ex=vec3(env(Dr).r, env(Dg).g, env(Db).b);
+      vec3 sigma=vec3(.3)+(vec3(1.)-uTint)*1.0;
+      vec3 Tc=exp(-sigma*(t1+s3)*1.4);
+      float rimw=smoothstep(.28,.96,sinT);
+      vec3 col=refl*F*1.4 + ex*Tc*rimw*.85*(1.-F) + env(Rr)*Fi*.55*(.25+rimw) + uTint*.05*(1.-Tc.g);
+      col+=vec3(1.)*pow(max(dot(reflect(I,N1),L),0.),220.)*2.2 + vec3(1.,.97,.9)*pow(max(dot(Rr,L),0.),110.)*1.1*(1.-F);
+      float a=clamp(.015 + F*.9 + rimw*(.3 + .5*(1.-dot(Tc,vec3(.333)))) + Fi*.22*rimw, 0., .92);
+      gl_FragColor=vec4(col*min(1.,a*1.6),a);
+    }`
+});
+function buildGlass(def){
+  const grp = new THREE.Group(); grp.userData.glass = true;
+  const tex = logoTexture(def);
+  const coinG = new THREE.CylinderGeometry(.56,.56,.07,48,1).rotateX(Math.PI/2);
+  const side = new THREE.MeshBasicMaterial({ color:new THREE.Color(def.c2) }), face = new THREE.MeshBasicMaterial({ map:tex });
+  const coin = new THREE.Mesh(coinG, [side, face, face]); const logo = new THREE.Group(); logo.add(coin); grp.add(logo); grp.userData.logo = logo;
+  const sg = new THREE.SphereGeometry(1, 40, 28);
+  const back = new THREE.Mesh(sg, glassMat(true, def.c1)), front = new THREE.Mesh(sg, glassMat(false, def.c1)); back.renderOrder = 6; front.renderOrder = 7;
+  back.userData.kind = front.userData.kind = 'glass'; grp.add(front);
+  return grp;
+}
+
+
+/* ---------------------------------------------------------------------
+   PubMed LOGO PLANET (from the 3D logo reference): polished silver sphere, deep-blue swooping bands, glowing blue trim, "PubMed" lettering and an orbiting glass ring.
+   Kept as its own builder so it can be reused later (LinkedIn's old europa and the PubMed spore worlds stay in the code as well).
+   --------------------------------------------------------------------- */
+function logoPlanetTexture(){
+  const W = 1024, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const base = g.createLinearGradient(0,0,0,H); base.addColorStop(0,'#cdd6e0'); base.addColorStop(.5,'#8794a6'); base.addColorStop(1,'#3e4a5c'); g.fillStyle = base; g.fillRect(0,0,W,H);
+  const band = (y0, amp, ph, w) => { g.beginPath(); for (let x = 0; x <= W; x += 8) { const y = y0 + Math.sin(x/W*Math.PI*4 + ph)*amp; x ? g.lineTo(x,y) : g.moveTo(x,y); }
+    g.lineWidth = w; g.strokeStyle = '#143f8f'; g.shadowColor = '#3fb6ff'; g.shadowBlur = 16; g.stroke(); g.lineWidth = 3; g.strokeStyle = '#7fd3ff'; g.shadowBlur = 10; g.stroke(); g.shadowBlur = 0; };
+  band(120, 26, 0, 46); band(396, 26, 2.4, 46);
+  g.font = '900 104px "Arial Black", Impact, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const x of [256, 768]) { g.lineWidth = 12; g.strokeStyle = '#0b2b6b'; g.strokeText('PubMed', x, 262); g.fillStyle = '#2a6fd0'; g.fillText('Pub', x - 104, 262); g.fillStyle = '#f4f8ff'; g.fillText('Med', x + 92, 262);
+    g.shadowColor = '#4cc2ff'; g.shadowBlur = 22; g.lineWidth = 4; g.strokeStyle = '#8fdcff'; g.strokeText('PubMed', x, 262); g.shadowBlur = 0; }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = MAX_ANISO; return t;
+}
+function logoRingTexture(){
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'); g.translate(S/2, S/2);
+  for (const [r0, r1, a] of [[.66,.70,.95],[.74,.84,.35],[.88,.91,.8],[.93,.985,.3]]) { const gr = g.createRadialGradient(0,0,r0*S/2,0,0,r1*S/2); gr.addColorStop(0,'rgba(70,170,255,0)'); gr.addColorStop(.5,`rgba(150,215,255,${a})`); gr.addColorStop(1,'rgba(70,170,255,0)'); g.fillStyle = gr; g.beginPath(); g.arc(0,0,r1*S/2,0,6.283); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function buildLogoPlanet(def){
+  const grp = new THREE.Group(); grp.userData.logo = true;
+  const tex = logoPlanetTexture();
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(.86, 48, 32), new THREE.MeshPhongMaterial({ map:tex, specular:new THREE.Color(0x9fb0c8), shininess:60, emissive:new THREE.Color(0x06163a), emissiveIntensity:.6 }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.05, 1.7, 96), new THREE.MeshBasicMaterial({ map:logoRingTexture(), transparent:true, side:THREE.DoubleSide, depthWrite:false, blending:THREE.AdditiveBlending }));
+  const ringG = new THREE.Group(); ring.rotation.x = -Math.PI/2; ringG.add(ring); ringG.rotation.set(.32, 0, -.42);
+  grp.add(ball, ringG); return grp;
+}
+
+function buildTerrain(pl){
+  const def = pl.def, seed = def.seed + P.seedSalt*131;
+  if (pl.terrain) { pl.spin.remove(pl.terrain);
+    if (pl.terrain.userData.glass || pl.terrain.userData.logo) pl.terrain.traverse(o => { if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } });
+    else { pl.terrain.geometry.dispose(); pl.terrain.material.userData.uCube.value.dispose(); pl.terrain.material.dispose(); } }
+  pl.glassLogo = null;
+  if (def.logo) { const grp = buildLogoPlanet(def); pl.spin.add(grp); pl.terrain = grp; pl.field = { flat:true, radius:() => 1, glow:0 }; pl.hiRes = true; return; }
+  if (def.glass) { const grp = buildGlass(def); pl.spin.add(grp); pl.terrain = grp; pl.glassLogo = grp.userData.logo; pl.field = { flat:true, radius:() => 1, glow:0 }; pl.hiRes = true; return; }
+  pl.token = (pl.token || 0) + 1; pl.hiRes = false; pl.upgrading = false;
+  const S = def.hero ? 512 : 192;
+  pl.field = def.hero ? makeField({ ...def, seed }, PRESETS[P.preset] || def.env) : moonField(def.style, seed);
+  const mat = planetMaterial(paintPlanetCube(pl.field, S), pl.field.glow || 0, def.faceted, def.hero);
+  const mesh = new THREE.Mesh(planetGeometry(pl.field, def.hero ? 30 : 18), mat); mesh.userData.kind = 'terrain'; if (def.sq) mesh.scale.set(...def.sq); pl.spin.add(mesh); pl.terrain = mesh;
+  texBytes['planet ' + def.name] = 6*S*S*4*1.33;
+  if (def.hero && !pl.cloud) {            // the ONE volumetric cloud shell (ray-marched; see the CLOUDS section)
+    const g = cubeSphereGeometry(12); g.scale(CLOUD_ROUT*1.03, CLOUD_ROUT*1.03, CLOUD_ROUT*1.03);
+    const m = new THREE.Mesh(g, cloudMatFront()); m.renderOrder = 5; m.frustumCulled = false; m.userData.kind = 'cloud'; pl.cloudsG.add(m); pl.cloud = m;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   LIFE: towns, roads, OPD trees/shrubs/ferns, people, cars, animals, birds
+   (built in unit-planet space; the whole body is scaled by the planet radius)
+   --------------------------------------------------------------------- */
+const _m = new THREE.Matrix4(), _x = new V3(), _y = new V3(), _z = new V3(), _q = new THREE.Quaternion(), _p = new V3(), _s = new V3();
+function rotTangent(t, d, ang){ const c = Math.cos(ang), s = Math.sin(ang), cr = new V3().crossVectors(d, t); return t.clone().multiplyScalar(c).addScaledVector(cr, s).normalize(); }
+/* orient +Y along the gravity axis (centre → surface point) and +Z along `fwd` projected onto the ground plane */
+function setInst(mesh, i, d, fwd, r, scl, sy = 1){
+  _y.copy(d); _z.copy(fwd).addScaledVector(d, -fwd.dot(d)); if (_z.lengthSq() < 1e-8) _z.set(0,0,1).addScaledVector(d, -d.z); _z.normalize(); _x.crossVectors(_y,_z).normalize();
+  _m.makeBasis(_x,_y,_z); _q.setFromRotationMatrix(_m); _p.copy(d).multiplyScalar(r); _s.set(scl, scl*sy, scl); _m.compose(_p,_q,_s); mesh.setMatrixAt(i,_m);
+}
+function instMesh(geo, mat, cap){ const m = new THREE.InstancedMesh(geo, mat, Math.max(1,cap)); m.count = 0; m.frustumCulled = false; return m; }
+
+const birdMat = () => { const m = new THREE.MeshLambertMaterial({ vertexColors:true });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aFlap;')
+      .replace('#include <begin_vertex>', 'float bw = clamp(abs(position.x)/.0225, 0., 1.); float ba = aFlap*bw*(1.+bw*.6);\nvec3 transformed = vec3(position.x*cos(ba), position.y + abs(position.x)*sin(ba), position.z);');   // tips bend more than roots (OPD bird)
+  }; return m; };
+MAT.bird = birdMat();
+
+/* =====================================================================
+   OPD DISTRICT TREES (ported from OPD/district/src/nature.js): a dark core + hundreds of real rhombus leaves sitting on its surface
+   (no alpha textures), with per-vertex bend / flutter weights so the wind sway runs entirely in the vertex shader.
+   ===================================================================== */
+function opdTrees(){
+  const rng = (s) => () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296), C = (h) => new THREE.Color(h);
+  const PAL = { leaf:[C('#58b947'),C('#74cc4e'),C('#3f9f4b')], leafCore:C('#2f7f45'), lime:[C('#a3d94c'),C('#c3e65c'),C('#58b947')], limeCore:C('#6fae3e'),
+    blossom:[C('#f9b6cb'),C('#fdd6e0'),C('#f9b6cb')], blossomCore:C('#ee9db8'), pine:[C('#2f8f62'),C('#46a86c')], pineCore:C('#1f6b51'), bark:C('#96694a'), barkDark:C('#8a5a3c') };
+  class M {
+    constructor(){ this.p = []; this.n = []; this.c = []; this.f = []; this.i = []; }
+    v(x,y,z,nx,ny,nz,col,f){ const m = Math.hypot(nx,ny,nz) || 1; this.p.push(x,y,z); this.n.push(nx/m,ny/m,nz/m); this.c.push(col.r,col.g,col.b); this.f.push(f || 0); return this.p.length/3 - 1; }
+    tri(a,b,c){ this.i.push(a,b,c); } quad(a,b,c,d){ this.i.push(a,b,c,a,c,d); }
+    ball(x,y,z,rx,ry,rz,seg,rows,col){ const base = this.p.length/3;
+      for (let r = 0; r <= rows; r++) { const t = r/rows*Math.PI, st = Math.sin(t), ct = Math.cos(t); for (let s = 0; s <= seg; s++) { const a = s/seg*Math.PI*2, cx = Math.cos(a)*st, cz = Math.sin(a)*st; this.v(x+cx*rx, y+ct*ry, z+cz*rz, cx/rx, ct/ry, cz/rz, col, 0); } }
+      for (let r = 0; r < rows; r++) for (let s = 0; s < seg; s++) { const a = base + r*(seg+1) + s, b = a + seg + 1; this.quad(a,b,b+1,a+1); } }
+    tube(pts, sides, col){ const base = this.p.length/3;
+      pts.forEach(([x,y,z,r]) => { for (let s = 0; s <= sides; s++) { const a = s/sides*Math.PI*2; this.v(x+Math.cos(a)*r, y, z+Math.sin(a)*r, Math.cos(a), .25, Math.sin(a), col, 0); } });
+      for (let j = 0; j < pts.length-1; j++) for (let s = 0; s < sides; s++) { const a = base + j*(sides+1) + s, b = a + sides + 1; this.quad(a,b,b+1,a+1); } }
+    clump(r, x,y,z, rx,ry,rz, count, size, pals, core){
+      this.ball(x,y,z, rx*.86,ry*.86,rz*.86, 8, 5, core); const golden = Math.PI*(3 - Math.sqrt(5));
+      for (let k = 0; k < count; k++) {
+        const v = 1 - 2*(k+.5)/count, a = k*golden + r()*.5, s = Math.sqrt(1 - v*v); if (v < -.72) continue;
+        const nx = Math.cos(a)*s, ny = v, nz = Math.sin(a)*s, lift = .93 + r()*.13, px = x + nx*rx*lift, py = y + ny*ry*lift, pz = z + nz*rz*lift;
+        let dw = [nx*ny, -(1-ny*ny) - .02, nz*ny]; const dl = Math.hypot(...dw) || 1; dw = dw.map(q => q/dl);
+        const sd0 = [ny*dw[2] - nz*dw[1], nz*dw[0] - nx*dw[2], nx*dw[1] - ny*dw[0]], tw = (r()-.5)*1.3, ct = Math.cos(tw), st = Math.sin(tw);
+        const d = [0,1,2].map(i => dw[i]*ct + sd0[i]*st), w = [0,1,2].map(i => sd0[i]*ct - dw[i]*st), out = [nx,ny,nz], sz = size*(.8 + r()*.5);
+        const base = pals[ny > .35 ? (r() < .72 ? 1 : 0) : ny > -.2 ? (r() < .3 ? 1 : 0) : (r() < .4 ? 2 : 0)], col = base.clone().multiplyScalar(.86 + r()*.28);
+        const P3 = (u,vv,o) => [px + d[0]*u*sz + w[0]*vv*sz + out[0]*o*sz, py + d[1]*u*sz + w[1]*vv*sz + out[1]*o*sz, pz + d[2]*u*sz + w[2]*vv*sz + out[2]*o*sz];
+        const j = [(r()-.5)*.5,(r()-.5)*.5,(r()-.5)*.5], N = (o) => [out[0]+j[0]+d[0]*o, out[1]+j[1]+d[1]*o+.12, out[2]+j[2]+d[2]*o];
+        const A = this.v(...P3(-.55,0,-.05), ...N(-.25), col, .12), B = this.v(...P3(.05,.42,.10), ...N(0), col, .5), Cc = this.v(...P3(.05,-.42,.10), ...N(0), col, .5), D = this.v(...P3(.72,0,.26), ...N(.35), col, 1);
+        this.tri(A,B,D); this.tri(A,D,Cc);
+      } }
+    done(){ let H = 0.001; for (let i = 1; i < this.p.length; i += 3) H = Math.max(H, this.p[i]);
+      const g = new THREE.BufferGeometry(), n = this.p.length/3, pos = new Float32Array(this.p.map(q => q/H)), b = new Float32Array(n), f = new Float32Array(n);
+      for (let i = 0; i < n; i++) { const h = Math.max(0, pos[i*3+1]); b[i] = h*h*.07; f[i] = this.f[i]*.012; }
+      g.setAttribute('position', new THREE.BufferAttribute(pos,3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n,3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c,3));
+      g.setAttribute('aBend', new THREE.BufferAttribute(b,1)); g.setAttribute('aFlut', new THREE.BufferAttribute(f,1)); g.setIndex(this.i); return g; }
+  }
+  const round = (kind) => { const m = new M(), r = rng(11), pals = PAL[kind], core = PAL[kind+'Core'], bark = kind === 'blossom' ? PAL.barkDark : PAL.bark, s = .325;
+    m.tube([[0,0,0,.34],[0,.22,0,.21],[.03,1,0,.17],[.02,1.9,.02,.14],[0,2.7,0,.09]], 8, bark); m.tube([[.02,1.35,0,.1],[.42,1.95,.12,.07],[.72,2.4,.2,.05]], 6, bark); m.tube([[.02,1.5,0,.09],[-.4,2,-.12,.06],[-.66,2.4,-.2,.05]], 6, bark);
+    m.clump(r, 0,3.35,0, 1.28,1.18,1.28, 190, s, pals, core); m.clump(r, .86,2.72,.3, .84,.74,.84, 98, s, pals, core); m.clump(r, -.82,2.78,-.22, .88,.78,.86, 102, s, pals, core); m.clump(r, -.18,2.66,.84, .78,.68,.74, 84, s, pals, core); return m.done(); };
+  const column = () => { const m = new M(), r = rng(5); m.tube([[0,0,0,.2],[0,.9,0,.15]], 8, PAL.bark); m.clump(r, 0,2.35,0, .84,1.92,.84, 260, .27, PAL.leaf, PAL.leafCore); return m.done(); };
+  const pine = () => { const m = new M(), r = rng(8); m.tube([[0,0,0,.24],[0,1.2,0,.17]], 8, PAL.bark);
+    [[.75,1.42,1.5],[1.75,1.14,1.35],[2.68,.86,1.2],[3.5,.56,1.15]].forEach(([y,rad,h], t) => {
+      m.tube([[0,y+.12,0,rad*.84],[0,y+.12+h,0,.02]], 10, PAL.pineCore);
+      for (let row = 0; row < 3; row++) { const cnt = Math.round((13 - row*3)*(1 - t*.13));
+        for (let k = 0; k < cnt; k++) { const a = (k + row*.5 + r()*.25)/cnt*Math.PI*2, f = row/3, R = rad*(1 - f*.82), yy = y + .14 + h*f*.8, c = Math.cos(a), s = Math.sin(a), len = .66*(1 - f*.2)*(rad*.45 + .4), w = 3.6*R/cnt*.62 + .06;
+          const col = (r() < .45 ? PAL.pine[1] : PAL.pine[0]).clone().multiplyScalar(.86 + r()*.28), Mx = c*R*.9, Mz = s*R*.9, My = yy + .1;
+          const A = m.v(c*R*.55, yy + .34*h*.4, s*R*.55, c*.72,.7,s*.72, col, .08), B = m.v(Mx - s*w, My - .04, Mz + c*w, c*.7 - s*.45,.6,s*.7 + c*.45, col, .45), Cc = m.v(Mx + s*w, My - .04, Mz - c*w, c*.7 + s*.45,.6,s*.7 - c*.45, col, .45);
+          const D = m.v(c*(R + len*.3), yy - .16 + r()*.06, s*(R + len*.3), c*.9,.42,s*.9, col, .95); m.tri(A,B,D); m.tri(A,D,Cc); } } }); return m.done(); };
+  return { round:round('leaf'), blossom:round('blossom'), column:column(), pine:pine() };
+}
+let TREES = null;
+/* wind: every plant material shares this vertex-shader sway (gust travelling across the planet + per-leaf flutter) */
+function addSway(m){
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); sh.uniforms.uSwT = swT;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aBend, aFlut; uniform float uSwT;').replace('#include <begin_vertex>', `vec3 transformed = vec3(position);
+      #ifdef USE_INSTANCING
+        vec3 ip = instanceMatrix[3].xyz*9.;
+      #else
+        vec3 ip = vec3(0.);
+      #endif
+      float gust = .5*sin(uSwT*1.3 + ip.x*.9 + ip.z*.7) + .5*sin(uSwT*.63 + ip.y*1.3 + ip.x*.4);
+      float sw = .55 + gust*.45 + .3*sin(uSwT*1.9 + ip.x*3.);
+      transformed.x += aBend*sw; transformed.z += aBend*sw*.35; transformed.y -= aBend*sw*sw*.25;
+      float ph = dot(position, vec3(37.,51.,29.))*40.;
+      transformed += aFlut*vec3(sin(uSwT*7. + ph), .6*sin(uSwT*9. + ph*1.3), cos(uSwT*8. + ph*.7));`); };
+  m.needsUpdate = true; return m;
+}
+function ensureSway(g){ if (g.attributes.aBend) return g; g.computeBoundingBox(); const H = Math.max(1e-6, g.boundingBox.max.y), pos = g.attributes.position, b = new Float32Array(pos.count), f = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) { const h = Math.max(0, pos.getY(i))/H; b[i] = h*h*.08*H; f[i] = h*.012*H; }
+  g.setAttribute('aBend', new THREE.BufferAttribute(b,1)); g.setAttribute('aFlut', new THREE.BufferAttribute(f,1)); return g; }
+/* drifting life: KIND 0 falling leaves / petals, 1 butterflies, 2 pollen. Pure functions of time, drawn as shaped points */
+const lifeMat = (kind, size) => new THREE.ShaderMaterial({ transparent:true, depthWrite:false, defines:{ KIND:kind }, uniforms:{ uT:swT, uVH:vhU, uSize:{ value:size } },
+  vertexShader:`attribute vec4 aR; attribute float aFall; attribute vec3 aCol; uniform float uT, uVH, uSize; varying vec3 vC; varying float vA, vS;
+    void main(){ vec3 up = normalize(position), t1 = normalize(cross(up, vec3(.31,.93,.21))), t2 = cross(up,t1), p; vC = aCol; vA = 1.; vS = 0.;
+    #if KIND==0
+      float life = 7. + aR.x*6.; float ph = uT/life + aR.y, a = fract(ph), cyc = floor(ph);
+      p = position + (t1*(fract(aR.z+cyc*.37)-.5) + t2*(fract(aR.w+cyc*.61)-.5))*.05; p -= up*aFall*a;
+      p += (t1 + t2*.35)*a*life*.0075 + (t1*sin(uT*1.7+aR.z*9.) + t2*cos(uT*1.3+aR.w*9.))*.006*a;
+      vA = smoothstep(0.,.06,a)*smoothstep(1.,.85,a); vS = uT*(2. + aR.x*3.) + aR.w*6.;
+    #elif KIND==1
+      float a = uT*.35 + aR.x*40.; p = position + up*(.014 + .008*sin(a*2.7) + .004*sin(uT*5. + aR.y*9.)) + t1*(sin(a*1.3)*.04 + sin(a*3.1)*.01) + t2*(cos(a)*.035 + cos(a*2.3)*.012); vS = aR.x*30.;
+    #else
+      p = position + up*(.01 + aR.z*.05 + .006*sin(uT*.4 + aR.x*9.)) + t1*sin(uT*.31 + aR.y*20.)*.02 + t2*cos(uT*.27 + aR.w*20.)*.02; vA = .25 + .55*pow(.5 + .5*sin(uT*1.1 + aR.x*30.), 2.);
+    #endif
+      vec4 mv = modelViewMatrix*vec4(p,1.); gl_Position = projectionMatrix*mv; gl_PointSize = max(2., uSize*uVH*.5*projectionMatrix[1][1]/-mv.z); }`,
+  fragmentShader:`uniform float uT; varying vec3 vC; varying float vA, vS;
+    void main(){ vec2 q = gl_PointCoord*2. - 1.; vec3 col = vC; float al = vA;
+    #if KIND==0
+      float c = cos(vS), s = sin(vS); q = mat2(c,-s,s,c)*q; float d = abs(q.x)*1.5*(.6 + .4*abs(cos(vS*.7))) + abs(q.y)*.85; if (d > 1.) discard; col *= 1. - .22*abs(q.x);
+    #elif KIND==1
+      float fl = abs(cos(uT*15. + vS)); vec2 r = vec2(abs(q.x)/(.22 + .78*fl), q.y);
+      float up = length((r - vec2(.5,.32))*vec2(1.,1.1)), lo = length((r - vec2(.38,-.4))*vec2(1.15,1.2)); float dd = min(up - .5, lo - .36);
+      bool body = abs(q.x) < .07 && abs(q.y) < .7; if (dd > 0. && !body) discard; if (body) col = vec3(.08); else if (dd > -.1) col *= .45;
+    #else
+      float d = length(q); if (d > 1.) discard; al *= 1. - d;
+    #endif
+      gl_FragColor = vec4(col, al); }` });
+
+/* =====================================================================
+   REAL OPD DISTRICT ASSETS — the exact builders from OPD/district/src (nature.js, buildings.js) run in the page; every vertex carries a palette index
+   (turned into a vertex colour here) plus bend / flutter weights that drive the wind sway in the vertex shader.
+   ===================================================================== */
+let OPDG = null;
+function opdAssets(){
+  const col = NAMES.map(n => new THREE.Color('#' + MATERIALS[n][0])), WH = new THREE.Color(1,1,1);
+  const conv = (d, s, sway) => { const n = d.verts, pos = new Float32Array(d.pos.length), c = new Float32Array(n*3), b = new Float32Array(n), f = new Float32Array(n), H = Math.max(1e-4, d.max[1]*s);
+    for (let k = 0; k < d.pos.length; k++) pos[k] = d.pos[k]*s;
+    for (let k = 0; k < n; k++) { const cc = col[d.pal[k]] || WH, tone = d.ext[k*3+2], t = tone ? .86 + tone/255*.28 : 1; c[k*3] = cc.r*t; c[k*3+1] = cc.g*t; c[k*3+2] = cc.b*t;
+      if (sway) { const bb = d.ext[k*3]/255; b[k] = bb*bb*.07*H; f[k] = d.ext[k*3+1]/255*.012*H; } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos,3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(d.nor),3)); g.setAttribute('color', new THREE.BufferAttribute(c,3));
+    g.setAttribute('aBend', new THREE.BufferAttribute(b,1)); g.setAttribute('aFlut', new THREE.BufferAttribute(f,1)); g.setIndex(new THREE.BufferAttribute(d.idx,1)); return g; };
+  const T = .0283, B = .012, palm = conv(NAT.palmTree(), T, true), safe = (fn, s, sw) => { try { return conv(fn(), s, sw); } catch (e) { console.warn('opd asset', e); return null; } };
+  return { round:conv(NAT.roundTree('leaf'), T, true), lime:conv(NAT.roundTree('lime'), T, true), blossom:conv(NAT.roundTree('blossom'), T, true), column:conv(NAT.columnTree(), T, true), conifer:conv(NAT.pineTree(), T, true),
+    palm, palmB:palm, shrub:conv(NAT.bush('leaf'), .03, true), ball:conv(NAT.ballBush(), .03, true), fern:conv(NAT.tuft(5), .055, true), rock:conv(NAT.rock(3), .022, false),
+    houses:[ safe(() => BLD.cottage('roofRed','ivory'), B, false), safe(() => BLD.cottage('roofTeal','peach'), B, false), safe(() => BLD.cottage('roofBrown','sky'), B, false), safe(() => BLD.shop('SHOP','mint','teal'), B, false), safe(() => BLD.cafe(), B, false), safe(() => BLD.apartments(), B*.8, false) ].filter(Boolean),
+    lamp:safe(() => BLD.lamp(), B*1.1, false), bench:safe(() => BLD.bench(), B, false) };
+}
+
+function buildLife(pl){
+  if (pl.life) { pl.spin.remove(pl.life); pl.life.traverse(o => { if (o.isInstancedMesh) o.dispose(); else if (o.geometry && o.userData.own) o.geometry.dispose(); }); }
+  const F = pl.field, def = pl.def, rnd = mulberry32(def.seed*7 + 3 + P.seedSalt*17), V = P.vegetation*(def.hero?2:1), W = P.wildlife*(def.hero?1.6:1);
+  OPDG = OPDG || opdAssets();
+  if (!TREES) { TREES = opdTrees(); MAT.tree = addSway(new THREE.MeshLambertMaterial({ vertexColors:true, side:THREE.DoubleSide })); addSway(MAT.leaf); addSway(MAT.fern); }
+  const life = new THREE.Group(); pl.life = life; pl.spin.add(life); pl.actors = []; pl.birds = [];
+  const eco = { towns:0, roads:0, people:0, cars:0, animals:0, boats:0, birds:0, props:0 };
+  const kindOf = (d) => F.classify(d);
+  const livable = (d) => { const c = kindOf(d); return c.h > .02 && c.h < .3 && (c.kind==='meadow'||c.kind==='forest'||c.kind==='desert'||c.kind==='tundra'); };
+  const ground = (d) => F.radius(d.x,d.y,d.z);
+
+  // towns (greedy farthest-point) and land-following roads
+  const towns = [];
+  { const cands = [], r2 = mulberry32(def.seed*31+5);
+    for (let i = 0; i < 2200 && cands.length < 500; i++) { const u = r2()*2-1, t = r2()*6.283, s = Math.sqrt(1-u*u), d = new V3(s*Math.cos(t), u, s*Math.sin(t)); if (Math.abs(d.y) > .75) continue; const c = kindOf(d);
+      if (c.h > .04 && c.h < .22 && (c.kind==='meadow'||c.kind==='forest'||c.kind==='desert'||c.kind==='tundra')) cands.push(d); }
+    if (cands.length) { towns.push(cands[0]); while (towns.length < (def.hero ? 8 : 5)) { let best = null, bd = -1; for (const cnd of cands) { let m = 9; for (const t of towns) m = Math.min(m, cnd.angleTo(t)); if (m > bd) { bd = m; best = cnd; } } if (!best || bd < .28) break; towns.push(best); } } }
+  const roads = [];
+  { const done = new Set(), STEP = .02;
+    const route = (A, B) => { const pts = [A.clone()]; let p = A.clone();
+      for (let i = 0; i < 260; i++) { if (p.angleTo(B) < STEP*1.6) { pts.push(B.clone()); return pts; }
+        const toB = B.clone().addScaledVector(p, -p.dot(B)).normalize(); let nxt = null;
+        for (const ang of [0,.35,-.35,.7,-.7,1.05,-1.05,1.4,-1.4]) { const t = rotTangent(toB, p, ang), np = p.clone().addScaledVector(t, STEP).normalize(); if (livable(np) || np.angleTo(B) < .05) { nxt = np; break; } }
+        if (!nxt) return null; p = nxt; pts.push(p.clone()); } return null; };
+    towns.forEach((A, i) => { const order = towns.map((B, j) => ({ j, ang:A.angleTo(B) })).filter(o => o.j !== i).sort((p,q) => p.ang - q.ang).slice(0, 4); let made = 0;
+      for (const o of order) { const key = [i,o.j].sort().join('-'); if (done.has(key) || made >= 2 || roads.length >= (def.hero ? 10 : 5)) continue; const r = route(A, towns[o.j]); done.add(key);
+        if (r) { for (let it = 0; it < 3; it++) for (let k = 1; k < r.length-1; k++) r[k].copy(r[k-1]).add(r[k].clone().multiplyScalar(2)).add(r[k+1]).normalize(); roads.push(r); made++; } } }); }
+  eco.towns = towns.length; eco.roads = roads.length;
+  const roadPts = []; for (const r of roads) for (const p of r) roadPts.push(p);
+  const near = (list, d, rad) => { for (const p of list) { const dx=p.x-d.x, dy=p.y-d.y, dz=p.z-d.z; if (dx*dx+dy*dy+dz*dz < rad*rad) return true; } return false; };
+
+  // road ribbons (pavement + asphalt)
+  if (roads.length) {
+    const P3 = [], CL = [], IDX = [], side = new V3(), tan = new V3();
+    const ribbon = (pts, w, lift, colr) => { const base = P3.length/3;
+      pts.forEach((d, i) => { tan.copy(pts[Math.min(i+1,pts.length-1)]).sub(pts[Math.max(i-1,0)]).normalize(); side.crossVectors(d, tan).normalize();
+        for (const sg of [-1,1]) { const q = d.clone().addScaledVector(side, sg*w).normalize(); q.multiplyScalar(ground(q) + lift); P3.push(q.x,q.y,q.z); CL.push(colr.r,colr.g,colr.b); }
+        if (i) { const v = base + i*2; IDX.push(v-2,v-1,v, v-1,v+1,v); } }); };
+    for (const r of roads) { ribbon(r, .019, .0032, C(0xe2dccb)); ribbon(r, .012, .0046, C(0x5d6472)); }
+    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(P3,3)); rg.setAttribute('color', new THREE.Float32BufferAttribute(CL,3)); rg.setIndex(IDX); rg.computeVertexNormals();
+    const rm = new THREE.Mesh(rg, new THREE.MeshLambertMaterial({ vertexColors:true, side:THREE.DoubleSide, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 }));
+    rm.userData.own = true; rm.frustumCulled = false; life.add(rm);
+  }
+
+  // houses
+  { const WALL = [0xf3e2c7,0xf7c9b6,0xc9e3f0,0xf0e6a8,0xd9cdf2], ROOF = [0xc8553d,0x3e7cb1,0x7a4e9e,0x2f8f7b,0x8a5a3c], hs = [];
+    towns.forEach((T, ti) => { const east = new V3().crossVectors(UP, T).normalize(); if (east.lengthSq() < .01) east.set(1,0,0); const north = new V3().crossVectors(T, east).normalize(), n = 4 + (ti%3);
+      for (let k = 0; k < n; k++) { const ang = k/n*6.283 + rnd()*.8, rad = .06 + rnd()*.025, d = T.clone().addScaledVector(east, Math.cos(ang)*rad).addScaledVector(north, Math.sin(ang)*rad).normalize();
+        const c = kindOf(d); if (!(c.h > .015 && c.h < .3) || near(roadPts, d, .03)) continue; hs.push({ d, fwd:rotTangent(east, d, rnd()*6.283), s:.85+rnd()*.5, w:pick(rnd,WALL), r:pick(rnd,ROOF) }); } });
+    if (hs.length && OPDG.houses.length) { const H = OPDG.houses, groups = H.map(() => []); hs.forEach((o,i) => groups[i % H.length].push(o));
+      groups.forEach((L, gi) => { if (!L.length) return; const m = instMesh(H[gi], MAT.tree, L.length); L.forEach((o,i) => setInst(m, i, o.d, o.fwd, ground(o.d) - .001, o.s)); m.count = L.length; life.add(m); });
+      const lampN = towns.length; if (OPDG.lamp) { const m = instMesh(OPDG.lamp, MAT.tree, lampN*2); let q = 0; towns.forEach((T, ti) => { const east = new V3().crossVectors(UP, T).normalize(); if (east.lengthSq() < .01) east.set(1,0,0);
+        for (const sg of [-1,1]) { const d = T.clone().addScaledVector(east, sg*.03).normalize(); if (!near(roadPts, d, .02)) setInst(m, q++, d, east, ground(d) - .001, 1); } }); m.count = q; life.add(m); } } }
+
+  // OPD vegetation — rejection-sample the unit sphere by biome
+  const TABLE = {
+    meadow: { round:.55, conifer:.05, column:.12, shrub:.30, fern:.70, rock:.04, palm:0, palmB:0 },
+    forest: { round:.60, conifer:.55, column:.22, shrub:.30, fern:.45, rock:.02, palm:0, palmB:.02 },
+    desert: { round:0,   conifer:0,   column:.03, shrub:.10, fern:0,   rock:.22, palm:.10, palmB:.08 },
+    tundra: { round:0,   conifer:.55, column:0,   shrub:.08, fern:.10, rock:.10, palm:0, palmB:0 },
+    beach:  { round:0,   conifer:0,   column:0,   shrub:.04, fern:.05, rock:.02, palm:.55, palmB:.45 },
+    rock:   { round:0,   conifer:0,   column:0,   shrub:0,   fern:0,   rock:.30, palm:0, palmB:0 },
+  };
+  for (const kk in TABLE) { TABLE[kk].blossom = kk === 'meadow' ? .2 : kk === 'forest' ? .05 : 0; TABLE[kk].lime = kk === 'meadow' ? .2 : kk === 'forest' ? .12 : 0; TABLE[kk].ball = kk === 'meadow' ? .3 : kk === 'forest' ? .25 : kk === 'beach' ? .05 : 0; }
+  const TARGET = { round:30, lime:10, blossom:9, conifer:30, column:8, shrub:34, ball:16, fern:300, rock:24, palm:10, palmB:8 }, SIZE = { round:1, lime:1, blossom:1, conifer:1, column:1, shrub:1, ball:1, fern:1, rock:1, palm:1, palmB:.85 };
+  const lists = { round:[], lime:[], blossom:[], conifer:[], column:[], shrub:[], ball:[], fern:[], rock:[], palm:[], palmB:[] };
+  for (const type of Object.keys(lists)) {
+    const want = Math.round(TARGET[type]*V); let tries = 0;
+    while (lists[type].length < want && tries++ < want*40) {
+      const u = rnd()*2-1, t = rnd()*6.283, s = Math.sqrt(1-u*u), d = new V3(s*Math.cos(t), u, s*Math.sin(t)), c = kindOf(d), w = TABLE[c.kind]; if (!w || c.h < .012 || c.h > .62) continue;
+      if (rnd() > w[type]) continue; if (near(roadPts, d, .04) || near(towns, d, .09)) continue;
+      const tint = new THREE.Color().setScalar(.82 + rnd()*.3);
+      if (c.kind === 'desert') tint.multiply(new THREE.Color(1.25,1.0,.55)); else if (c.kind === 'tundra') tint.multiply(new THREE.Color(.95,1.05,1.05));
+      lists[type].push({ d, fwd:rotTangent(new V3().crossVectors(UP, d).normalize(), d, rnd()*6.283), s:SIZE[type]*(.7 + rnd()*.6), tint });
+    }
+  }
+  const geoFor = OPDG;
+  for (const type of Object.keys(lists)) {
+    const L = lists[type]; if (!L.length) continue; if (type !== 'rock') ensureSway(geoFor[type]); const mesh = instMesh(geoFor[type], MAT.tree, L.length);
+    L.forEach((o,i) => { setInst(mesh, i, o.d, o.fwd, ground(o.d) - .002, o.s); mesh.setColorAt(i, o.tint); }); mesh.count = L.length; life.add(mesh); eco.props += L.length;
+  }
+
+  // actors ------------------------------------------------------------
+  const landOk = (d) => { const c = kindOf(d); return c.h > .03 && c.h < .3 && (c.kind==='meadow'||c.kind==='forest'||c.kind==='tundra') && !near(roadPts,d,.02); };
+  const waterOk = (d) => { const c = kindOf(d); return c.kind === 'water' && c.h < -.06; };
+  const seedDirs = (test, n) => { const out = []; for (let i = 0; i < 900 && out.length < n; i++) { const u = rnd()*2-1, t = rnd()*6.283, s = Math.sqrt(1-u*u), d = new V3(s*Math.cos(t),u,s*Math.sin(t)); if (test(d)) out.push(d); } return out; };
+  const longRoads = roads.filter(r => r.length > 12);
+  // people (OPD patient models) — walk the roads, or wander if the planet has none
+  const nWalk = 0, types = ['f1','f2','m1','m2'], byType = types.map(() => 0); for (let i = 0; i < nWalk; i++) byType[i%4]++;
+  const peopleMeshes = types.map((k,i) => { if (!byType[i]) return null; const m = instMesh(MODELS[k], MAT.prop, byType[i]); m.count = byType[i]; life.add(m); return m; });
+  const slot = types.map(() => 0); let placed = 0;
+  for (let i = 0; i < nWalk; i++) { const ti = i%4, mesh = peopleMeshes[ti], k = slot[ti]++;
+    if (longRoads.length) { const r = longRoads[i % longRoads.length]; pl.actors.push({ t:'road', mesh, k, road:r, u:rnd()*(r.length-1), dir:rnd()<.5?1:-1, speed:.02+rnd()*.012, dwell:0, phase:rnd()*6.28, size:.075, lift:.0042 }); placed++; }
+    else { const d = seedDirs(landOk, 1)[0]; if (!d) { mesh.count--; continue; } pl.actors.push({ t:'wander', mesh, k, d, tan:rotTangent(new V3().crossVectors(UP,d).normalize(), d, rnd()*6.28), ok:landOk, speed:.012, timer:rnd()*2, moving:true, phase:rnd()*6.28, size:.075, lift:.0026, walk:true }); placed++; } }
+  eco.people = placed;
+  // cars (OPD car model) on the roads
+  if (longRoads.length) { const nCar = 0; if (nCar) { const mesh = instMesh(MODELS.car, MAT.prop, nCar); mesh.count = nCar; life.add(mesh);
+    for (let i = 0; i < nCar; i++) { const r = longRoads[i % longRoads.length]; pl.actors.push({ t:'road', mesh, k:i, road:r, u:rnd()*(r.length-1), dir:i%2?1:-1, speed:.07, dwell:0, phase:0, size:.05, lift:.005, car:true }); } eco.cars = nCar; } }
+  // particles (OPD small life): leaves + petals drifting off the trees, butterflies over the meadows, pollen in the light
+  if (def.hero) {
+    const srcs = []; for (const t of ['round','column']) lists[t].forEach(o => srcs.push({ o, pink:false })); lists.blossom.forEach(o => srcs.push({ o, pink:true }));
+    const leafC = ['#8fd04f','#c9d84a','#f0b63a','#6fc14b'].map(h => new THREE.Color(h)), petC = ['#ffb0c8','#ffd6e2'].map(h => new THREE.Color(h));
+    const pts = (n, kind, size, fill) => { const pos = new Float32Array(n*3), aR = new Float32Array(n*4), aF = new Float32Array(n), aC = new Float32Array(n*3);
+      for (let i = 0; i < n; i++) { const r4 = [rnd(),rnd(),rnd(),rnd()]; aR.set(r4, i*4); fill(i, pos, aF, aC); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos,3)); g.setAttribute('aR', new THREE.BufferAttribute(aR,4)); g.setAttribute('aFall', new THREE.BufferAttribute(aF,1)); g.setAttribute('aCol', new THREE.BufferAttribute(aC,3));
+      const m = new THREE.Points(g, lifeMat(kind, size)); m.frustumCulled = false; m.userData.own = true; life.add(m); return m; };
+    if (srcs.length) pts(Math.min(260, srcs.length*5), 0, .03, (i, pos, aF, aC) => { const sr = srcs[(rnd()*srcs.length)|0], d = sr.o.d, h = sr.o.s*.13, R = ground(d) + h*.7, c = sr.pink ? petC[(rnd()*2)|0] : leafC[(rnd()*4)|0];
+      pos.set([d.x*R, d.y*R, d.z*R], i*3); aF[i] = h*.7; aC.set([c.r,c.g,c.b], i*3); });
+    const bd = seedDirs(landOk, Math.round(14*W)), bc = ['#ffb83a','#ff8fb8','#8ec0ff'].map(h => new THREE.Color(h));
+    if (bd.length) pts(bd.length, 1, .03, (i, pos, aF, aC) => { const d = bd[i], R = ground(d) + .004, c = bc[(rnd()*3)|0]; pos.set([d.x*R, d.y*R, d.z*R], i*3); aC.set([c.r,c.g,c.b], i*3); });
+    const pd = seedDirs(landOk, 140); if (pd.length) pts(pd.length, 2, .012, (i, pos, aF, aC) => { const d = pd[i], R = ground(d) + .004; pos.set([d.x*R, d.y*R, d.z*R], i*3); aC.set([1,.96,.78], i*3); });
+  }
+
+  // animals + boats
+  const mkWander = (geo, n, test, speed, extra) => { const ds = seedDirs(test, n); if (!ds.length) return 0; const mesh = instMesh(geo, MAT.prop, ds.length); mesh.count = ds.length; life.add(mesh);
+    ds.forEach((d,k) => pl.actors.push({ t:'wander', mesh, k, d:d.clone(), tan:rotTangent(new V3().crossVectors(UP,d).normalize(), d, rnd()*6.28), ok:test, speed, timer:rnd()*2, moving:true, phase:rnd()*6.28, size:1, lift:.0008, ...extra })); return ds.length; };
+  eco.animals = mkWander(GEO.bunny, Math.round(6*W), landOk, .03, { hop:true }) + mkWander(GEO.sheep, Math.round(5*W), landOk, .014, { walk:true });
+  eco.boats = mkWander(GEO.boat, Math.round(2*W), waterOk, .02, { boat:true, lift:.002 }) + mkWander(GEO.duck, Math.round(6*W), waterOk, .01, { boat:true, duck:true, lift:.0006 });
+  // birds
+  const flocks = Math.round(2*W), birdsN = flocks*4;
+  if (birdsN) { const bg = GEO.bird.clone(); bg.setAttribute('aFlap', new THREE.InstancedBufferAttribute(new Float32Array(birdsN), 1)); const mesh = instMesh(bg, MAT.bird, birdsN); mesh.count = birdsN; life.add(mesh); let k = 0;
+    for (let f = 0; f < flocks; f++) { const axis = new V3(rnd()-.5, rnd()-.5, rnd()-.5).normalize(), w = (.22+rnd()*.14)*(rnd()<.5?-1:1), R0 = 1.16 + rnd()*.1, ref = Math.abs(axis.y) < .9 ? UP : new V3(1,0,0), base = new V3().crossVectors(axis, ref).normalize();
+      for (let j = 0; j < 4; j++) pl.birds.push({ mesh, k:k++, axis, w, R0, base, ang:j*.07 + rnd()*.02, lat:(rnd()-.5)*.08, wob:rnd()*6.28, phase:rnd()*6.28, gt:rnd()*6.28 }); } }
+  eco.birds = birdsN;
+  pl.eco = eco; pl.life.visible = pl.near;
+  updateLife(pl, 0, 0);   // place everything once
+}
+
+const _d = new V3(), _t = new V3(), _pos = new V3(), _lat = new V3();
+function updateLife(pl, dt, k){
+  const F = pl.field;
+  for (const A of pl.actors) {
+    if (A.t === 'road') {
+      if (A.dwell > 0) A.dwell -= dt*k; else { A.u += A.dir * A.speed/.02 * dt * k * .9; A.phase += dt*k*9;
+        if (A.u <= 0 || A.u >= A.road.length-1) { A.u = Math.max(0, Math.min(A.road.length-1, A.u)); A.dir *= -1; A.dwell = A.car ? 0 : 1 + Math.random()*2.5; } }
+      const i = Math.min(A.road.length-2, Math.floor(A.u)), f = A.u - i; _d.copy(A.road[i]).lerp(A.road[i+1], f).normalize(); _t.copy(A.road[i+1]).sub(A.road[i]).multiplyScalar(A.dir);
+      const bob = A.car ? 0 : (A.dwell > 0 ? 0 : Math.abs(Math.sin(A.phase))*.0016);
+      setInst(A.mesh, A.k, _d, _t, F.radius(_d.x,_d.y,_d.z) + A.lift + bob, A.size);
+    } else {
+      A.timer -= dt*k; if (A.timer <= 0 && k > 0) { A.moving = !A.moving; A.timer = A.moving ? .7+Math.random()*1.6 : .8+Math.random()*2.2; if (A.moving && Math.random() < .6) A.tan = rotTangent(A.tan, A.d, (Math.random()-.5)*2.4); }
+      if (A.moving && k > 0) { const s = A.speed*dt*k; _d.copy(A.d).addScaledVector(A.tan, s).normalize();
+        if (A.ok(_d)) { A.tan.addScaledVector(_d, -A.tan.dot(_d)).normalize(); A.d.copy(_d); } else { A.tan = rotTangent(A.tan, A.d, (Math.random()<.5?-1:1)*(1.2+Math.random()*1.6)); A.timer = .5; }
+        A.phase += dt*k*10; }
+      const hop = A.hop && A.moving ? Math.abs(Math.sin(A.phase))*.009 : 0, bob = A.walk && A.moving ? Math.abs(Math.sin(A.phase))*.0014 : A.boat ? Math.sin(A.phase*.3)*.0012 : 0;
+      const sq = 1 + (A.moving ? .06*Math.sin(A.phase*1.6) : .03*Math.sin(swT.value*2.2 + A.k*1.7));         // stride squash / idle breathing
+      setInst(A.mesh, A.k, A.d, A.tan, F.radius(A.d.x,A.d.y,A.d.z) + A.lift + hop + bob, A.size, sq);
+    }
+  }
+  for (const B of pl.birds) {
+    B.phase += dt*k*14; B.wob += dt*k*.6; B.gt += dt*k*.6; B.ang += B.w*dt*k;
+    const glide = smooth(-.2, .5, Math.sin(B.gt)); B.mesh.geometry.attributes.aFlap.setX(B.k, Math.sin(B.phase)*(.12 + .73*glide));      // OPD: long glides, bursts of flapping
+    _d.copy(B.base).applyAxisAngle(B.axis, B.ang).normalize(); _t.crossVectors(B.axis, _d).multiplyScalar(Math.sign(B.w));
+    _lat.copy(B.axis).multiplyScalar(B.lat + Math.sin(B.wob)*.02); _pos.copy(_d).add(_lat).normalize();
+    setInst(B.mesh, B.k, _pos, _t, B.R0 + Math.sin(B.wob*1.7)*.015, 1, 1);
+  }
+  if (pl.def.hero) { let di = 0; for (const A of pl.actors) if (A.duck && di < 6) duckU.value[di++].copy(A.d); for (; di < 6; di++) duckU.value[di].set(0,0,0); }
+  for (const c of pl.life.children) if (c.isInstancedMesh && c.count) { c.instanceMatrix.needsUpdate = true; if (c.geometry.attributes.aFlap) c.geometry.attributes.aFlap.needsUpdate = true; }
+}
+
+/* =====================================================================
+   STARS
+   ===================================================================== */
+const STAR_MAX = 4000; let stars;
+{ const arr = new Float32Array(STAR_MAX*3), r = mulberry32(7);
+  for (let i = 0; i < STAR_MAX; i++) { const u = r()*2-1, t = r()*6.283, s = Math.sqrt(1-u*u), R = 40 + r()*60; arr.set([s*Math.cos(t)*R, u*R, s*Math.sin(t)*R], i*3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(arr,3)); g.setDrawRange(0, P.stars);
+  stars = new THREE.Points(g, new THREE.PointsMaterial({ color:0xffffff, size:2.2, sizeAttenuation:false, transparent:true, opacity:.9 })); scene.add(stars); }
+
+/* =====================================================================
+   CARD (hover / click) · labels · list · picking · camera focus
+   ===================================================================== */
+const card = $('card');
+let heroZoom = false, hoverIdx = -1, pinnedIdx = -1, cardHover = false, hideTimer = 0, shownIdx = -1, focusIdx = -1, zoomTo = null;
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function thumbSVG(p){
+  const id = 'g' + p.name.replace(/\W/g,'');
+  const bars = [.35,.5,.42,.66,.58,.82,.74,.95].map((v,i) => `<rect x="${170+i*14}" y="${132-v*60}" width="9" height="${v*60}" rx="2" fill="rgba(255,255,255,.55)"/>`).join('');
+  return `<svg class="thumb" viewBox="0 0 300 160" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(p.name)} preview">
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${p.c1}"/><stop offset="1" stop-color="${p.c2}"/></linearGradient></defs>
+    <rect width="300" height="160" fill="url(#${id})"/><rect x="14" y="14" width="272" height="132" rx="10" fill="rgba(255,255,255,.14)"/>
+    <circle cx="58" cy="62" r="28" fill="#fff"/><text x="58" y="${p.glyph.length>2?68:72}" text-anchor="middle" font-family="Inter,system-ui,sans-serif" font-weight="800" font-size="${p.glyph.length>2?17:p.glyph.length>1?24:30}" fill="${p.c1}">${esc(p.glyph)}</text>
+    <rect x="98" y="44" width="78" height="9" rx="4.5" fill="rgba(255,255,255,.9)"/><rect x="98" y="62" width="56" height="7" rx="3.5" fill="rgba(255,255,255,.55)"/>
+    <rect x="28" y="108" width="110" height="7" rx="3.5" fill="rgba(255,255,255,.5)"/><rect x="28" y="122" width="80" height="7" rx="3.5" fill="rgba(255,255,255,.35)"/>${bars}</svg>`;
+}
+function fillCard(i){
+  if (shownIdx === i) return; shownIdx = i; const p = PROFILES[i];
+  card.innerHTML = thumbSVG(p) + `<div class="body"><h3>${esc(p.name)}</h3><p class="desc">${esc(p.desc)}</p>
+    <div class="stats">${p.stats.map(s => `<span><b>${esc(s[0])}</b>${esc(s[1])}</span>`).join('')}</div>
+    <div class="row"><span class="url" title="${esc(p.url)}">${esc(p.url)}</span>
+    <a class="visit" style="background:${p.c1}" href="https://${esc(p.url)}" target="_blank" rel="noopener noreferrer">Open ↗</a></div></div>`;
+}
+const activeIdx = () => pinnedIdx >= 0 ? pinnedIdx : hoverIdx;
+function scheduleClear(){ clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!cardHover && pinnedIdx < 0) hoverIdx = -1; }, 260); }
+card.addEventListener('pointerenter', () => { cardHover = true; clearTimeout(hideTimer); });
+card.addEventListener('pointerleave', () => { cardHover = false; if (pinnedIdx < 0) scheduleClear(); });
+
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pick3D(ev){ const r = canvas.getBoundingClientRect(); ndc.set(((ev.clientX - r.left)/r.width)*2-1, -((ev.clientY - r.top)/r.height)*2+1); ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(picks, false)[0]; return hit ? hit.object.userData.idx : -1; }
+let down = null;
+canvas.addEventListener('wheel', e => { if (EMBED) controls.enableZoom = e.ctrlKey || e.metaKey || heroZoom; }, { capture:true });
+canvas.addEventListener('pointerdown', e => { down = { x:e.clientX, y:e.clientY }; canvas.classList.add('drag'); aligning = false; });
+addEventListener('pointerup', e => { canvas.classList.remove('drag');
+  if (down && e.target === canvas && Math.hypot(e.clientX-down.x, e.clientY-down.y) < 5) { const i = pick3D(e);
+    if (focusIdx >= 0) { const pf = PLANETS[focusIdx], wp = new V3(); pf.holder.getWorldPosition(wp); if (!(i === focusIdx && ray.ray.intersectsSphere(new THREE.Sphere(wp, pf.def.R*1.08)))) goHome(); }                                         // a moon is isolated: click anywhere else = back to overview
+    else if (i >= 0) flyTo(i); else if (heroHit()) { heroZoom = true; zoomTo = HERO.R*2.7; } else if (heroZoom) goHome(); }
+  down = null; });
+canvas.addEventListener('pointermove', e => { if (down || e.buttons || focusIdx >= 0) return; const i = pick3D(e); canvas.classList.toggle('link', i >= 0);
+  if (i >= 0) { clearTimeout(hideTimer); hoverIdx = i; } else if (hoverIdx >= 0) scheduleClear(); });
+function unpin(){ pinnedIdx = -1; hoverIdx = -1; }
+function goHome(){ unpin(); focusIdx = -1; heroZoom = false; zoomTo = HOME_DIST; }
+const heroHit = () => ray.ray.intersectsSphere(new THREE.Sphere(new V3(0,0,0), HERO.R*1.03));
+addEventListener('keydown', e => { if (e.key === 'Escape') goHome(); if (e.key.toLowerCase() === 'd' && !/input|select|textarea/i.test(e.target.tagName)) toggleDebug(); });
+$('home').addEventListener('click', goHome);
+
+const nav = $('profiles'), labelsEl = $('labels'), navBtns = [], labelEls = [];
+PROFILES.forEach((p, i) => {
+  const b = document.createElement('button'); b.style.setProperty('--c', p.c1); b.innerHTML = `<i style="background:linear-gradient(135deg,${p.c1},${p.c2})"></i>${esc(p.name)}`;
+  b.addEventListener('click', () => flyTo(i)); b.addEventListener('mouseenter', () => { if (pinnedIdx < 0) hoverIdx = i; }); b.addEventListener('mouseleave', () => { if (pinnedIdx < 0) scheduleClear(); });
+  nav.appendChild(b); navBtns.push(b);
+  const l = document.createElement('button'); l.className = 'plabel'; l.style.setProperty('--c', p.c1); l.innerHTML = `<i style="background:linear-gradient(135deg,${p.c1},${p.c2})"></i>${esc(p.name)}`;
+  l.addEventListener('click', () => { if (pinnedIdx === i) unpin(); else flyTo(i); }); l.addEventListener('mouseenter', () => { clearTimeout(hideTimer); if (pinnedIdx < 0) hoverIdx = i; }); l.addEventListener('mouseleave', () => { if (pinnedIdx < 0) scheduleClear(); });
+  labelsEl.appendChild(l); labelEls.push(l);
+});
+let aligning = false;
+function flyTo(i){ pinnedIdx = i; hoverIdx = i; focusIdx = i; zoomTo = PROFILES[i].R * (EMBED && layoutActive() ? 3.6 : 3.9); aligning = true; upgradeTexture(PLANETS[i]); }
+
+const _wp = new V3(), _sp = new V3();
+const layoutActive = () => EMBED && LAYOUT !== 'center' && innerWidth/innerHeight > .9;
+function placeCard(){
+  const i = activeIdx(); if (i < 0) { card.classList.remove('show'); shownIdx = -1; return; }
+  fillCard(i); const pl = PLANETS[i]; pl.holder.getWorldPosition(_wp);
+  _sp.copy(_wp).project(camera); const w = innerWidth, h = innerHeight, sx = (_sp.x*.5+.5)*w, sy = (-_sp.y*.5+.5)*h;
+  const distPx = Math.max(40, pl.def.R * h / (2*Math.tan(camera.fov*Math.PI/360) * camera.position.distanceTo(_wp)));
+  const cw = card.offsetWidth || 300, ch = card.offsetHeight || 280, rightLimit = dbg.classList.contains('open') ? w - 330 : w - 16;
+  let left = sx + distPx + 24, top = sy - ch/2;
+  if (left + cw > rightLimit) left = sx - cw - distPx - 24;                  // try the other side of the planet
+  if (left < 190) left = rightLimit - cw;                                      // planet fills the view: dock to the right edge
+  left = Math.max(12, Math.min(rightLimit - cw, left)); top = Math.max(12, Math.min(h - ch - 80, top));
+  if (layoutActive() && focusIdx >= 0) { const cw2 = card.offsetWidth || 360; left = LAYOUT === 'right' ? w*.07 : w - cw2 - w*.07; top = Math.max(12, (h - ch)/2); }   // text on the side opposite the cropped planet
+  card.style.left = left + 'px'; card.style.top = top + 'px'; card.classList.add('show'); card.classList.toggle('dim', _sp.z > 1);
+}
+function placeLabels(){
+  const w = innerWidth, h = innerHeight, act = activeIdx(), k = 1/(2*Math.tan(camera.fov*Math.PI/360));
+  PLANETS.forEach((pl, i) => { if (i >= PROFILES.length) return; pl.holder.getWorldPosition(_wp);
+    const dist = camera.position.distanceTo(_wp), pr = pl.def.R * h * k / dist;      // planet radius in px
+    _sp.copy(_wp).project(camera); const el = labelEls[i], behind = _sp.z > 1;
+    const sx = (_sp.x*.5+.5)*w, sy = (-_sp.y*.5+.5)*h - pr - 16; el.style.transform = `translate(${(sx - el.offsetWidth/2).toFixed(1)}px,${sy.toFixed(1)}px)`;
+    el.classList.toggle('back', behind || dist < pl.def.R*2.2); el.classList.toggle('on', i === act); navBtns[i].classList.toggle('on', i === act); });
+  const o = new V3(0,0,0).project(camera), sl = $('sunLabel'), dist = camera.position.length(), pr = HERO.R * h * k / dist;
+  sl.style.transform = `translate(${((o.x*.5+.5)*w - sl.offsetWidth/2).toFixed(1)}px,${((-o.y*.5+.5)*h + pr + 14).toFixed(1)}px)`; sl.style.opacity = dist > 9 && focusIdx < 0 && o.z < 1 ? 1 : 0;
+}
+
+/* =====================================================================
+   DEBUG PANEL
+   ===================================================================== */
+const dbg = $('dbg'), dbgBtn = $('dbgBtn');
+function toggleDebug(){ const o = dbg.classList.toggle('open'); dbgBtn.setAttribute('aria-pressed', String(o)); }
+dbgBtn.addEventListener('click', toggleDebug);
+const gl = renderer.getContext(), timerExt = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+const sup = { webgl2: renderer.capabilities.isWebGL2, webgpu: !!navigator.gpu, wasm: typeof WebAssembly === 'object', timer: !!timerExt };
+let gpuMs = null, qPending = null, qActive = null;
+const gpuBegin = () => { if (!timerExt || qPending) return; qActive = gl.createQuery(); gl.beginQuery(timerExt.TIME_ELAPSED_EXT, qActive); };
+const gpuEnd = () => { if (qActive) { gl.endQuery(timerExt.TIME_ELAPSED_EXT); qPending = qActive; qActive = null; } };
+const gpuPoll = () => { if (!qPending) return; const ok = gl.getQueryParameter(qPending, gl.QUERY_RESULT_AVAILABLE), dis = gl.getParameter(timerExt.GPU_DISJOINT_EXT);
+  if (ok && !dis) gpuMs = gl.getQueryParameter(qPending, gl.QUERY_RESULT)/1e6; if (ok || dis) { gl.deleteQuery(qPending); qPending = null; } };
+
+const fmtRange = { cTime:v=>(+v).toFixed(2)+'×', cSpin:v=>(+v).toFixed(2)+'×', cAuto:v=>(+v).toFixed(2), cVeg:v=>(+v).toFixed(2)+'×', cWild:v=>(+v).toFixed(1)+'×',
+  cClouds:v=>v, cDens:v=>(+v).toFixed(2), cOpac:v=>(+v).toFixed(2), cFog:v=>(+v).toFixed(2), cStars:v=>v, cAtmo:v=>(+v).toFixed(2) };
+const slider = (id, label, min, max, step, val) => `<label><span>${label}<b id="${id}v">${fmtRange[id](val)}</b></span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"></label>`;
+dbg.insertAdjacentHTML('beforebegin', '');
+dbg.innerHTML = `
+  <div class="row" style="margin-bottom:8px"><label>Section layout <select id="layoutSel"><option value="right">Planet right · text left</option><option value="left">Planet left · text right</option><option value="center">Planet centred</option></select></label></div>
+  <h4>Performance</h4>
+  <div class="kv"><span>FPS</span><span id="sFps">–</span></div><div class="bar"><i id="bFps"></i></div>
+  <div class="kv"><span>Frame time</span><span id="sFrame">–</span></div>
+  <div class="kv"><span>CPU (JS) per frame</span><span id="sCpu">–</span></div><div class="bar"><i id="bCpu"></i></div>
+  <div class="kv"><span>GPU per frame</span><span id="sGpu">–</span></div><div class="bar"><i id="bGpu"></i></div>
+  <div class="kv"><span>JS heap</span><span id="sHeap">–</span></div>
+  <canvas id="gFps" width="272" height="44"></canvas>
+  <h4>Polygon budget</h4>
+  <div class="kv"><span>Triangles drawn</span><span id="sTri">–</span></div>
+  <div class="kv"><span>Draw calls</span><span id="sCalls">–</span></div>
+  <div class="kv"><span>Visible scene triangles</span><span id="sSceneTri">–</span></div>
+  <div class="kv"><span>Terrain / props / rest</span><span id="sSplit">–</span></div>
+  <div class="kv"><span>Geometries</span><span id="sGeo">–</span></div>
+  <div class="kv"><span>Planets near (props on)</span><span id="sNear">–</span></div>
+  <h4>OPD assets (tris each)</h4><div id="sAssets"></div>
+  <h4>Memory budget</h4>
+  <div class="kv"><span>Textures</span><span id="sTex">–</span></div>
+  <div class="kv"><span>Texture memory (est.)</span><span id="sTexMem">–</span></div>
+  <div class="kv"><span>Geometry memory (est.)</span><span id="sGeoMem">–</span></div>
+  <div class="kv"><span>Build time (all planets)</span><span id="sBuild">–</span></div>
+  <h4>Ecosystem (all planets)</h4><div id="sEco"></div>
+  <h4>API support</h4>
+  <div class="kv"><span>WebGL2 (in use)</span><span>${sup.webgl2 ? 'yes' : 'no'}</span></div>
+  <div class="kv"><span>WebGPU</span><span>${sup.webgpu ? 'available · not used' : 'not available'}</span></div>
+  <div class="kv"><span>WebAssembly</span><span>${sup.wasm ? 'available · not used' : 'not available'}</span></div>
+  <div class="kv"><span>GPU timer query</span><span>${sup.timer ? 'on' : 'unavailable'}</span></div>
+  <div class="note">Browsers don't expose real GPU or WASM utilisation. CPU is the JS time spent per frame; GPU time needs the timer-query extension.</div>
+  <h4>Controls</h4>
+  <label class="chk"><input type="checkbox" id="cWire"> Wireframe</label>
+  <label class="chk"><input type="checkbox" id="cOrb" checked> Show orbit rings</label>
+  <label><span>Environment</span><select id="cPreset">${Object.keys(PRESETS).map(k => `<option>${k}</option>`).join('')}</select></label>
+  ${slider('cTime','Simulation speed',0,3,.05,P.timeScale)}
+  ${slider('cSpin','Planet rotation',-3,3,.05,P.spin)}
+  ${slider('cAuto','Camera auto-orbit',0,4,.05,P.autoSpeed)}
+  ${slider('cVeg','Vegetation amount',0,2.5,.05,P.vegetation)}
+  ${slider('cWild','People & wildlife',0,2.5,.1,P.wildlife)}
+  ${slider('cClouds','Cloud amount',0,12,1,P.clouds)}
+  ${slider('cDens','Cloud density',.3,1.4,.01,P.cloudDensity)}
+  ${slider('cOpac','Cloud opacity',.1,1,.01,P.cloudOpacity)}
+  ${slider('cFog','Background intensity',0,1,.01,P.fog)}
+  ${slider('cStars','Star count',0,STAR_MAX,50,P.stars)}
+  ${slider('cAtmo','Atmosphere glow',0,2,.05,P.atmosphere)}
+  <div class="note">Vegetation, wildlife and environment rebuild the planets when you release the control.</div>
+  <button id="cSeed">New worlds (random seeds)</button>`;
+const applyCloudAmount = () => { cloudUniforms.uCover.value = P.clouds/12; };
+for (const [id, key, cb, reb] of [
+  ['cTime','timeScale'], ['cSpin','spin'], ['cAuto','autoSpeed', v => controls.autoRotateSpeed = v],
+  ['cVeg','vegetation', () => rebuildLife(), true], ['cWild','wildlife', () => rebuildLife(), true],
+  ['cClouds','clouds', applyCloudAmount], ['cDens','cloudDensity', v => cloudUniforms.uFill.value = v], ['cOpac','cloudOpacity', v => cloudUniforms.uOpacity.value = v],
+  ['cFog','fog', v => $('fog').style.opacity = v], ['cStars','stars', v => stars.geometry.setDrawRange(0, v)], ['cAtmo','atmosphere'],
+]) { const el = $(id);
+  el.addEventListener('input', () => { $(id+'v').textContent = fmtRange[id](el.value); if (!reb) { P[key] = +el.value; cb && cb(P[key]); } });
+  if (reb) el.addEventListener('change', () => { P[key] = +el.value; cb(); }); }
+function applyWireframe(){ scene.traverse(o => { if (o.material && !o.material.isShaderMaterial && !o.isSprite && o.userData.kind !== 'orbit') (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if ('wireframe' in m) m.wireframe = P.wireframe; }); }); }
+$('cWire').addEventListener('change', e => { P.wireframe = e.target.checked; applyWireframe(); });
+$('cOrb').addEventListener('change', e => { P.orbits = e.target.checked; PLANETS.forEach(pl => pl.ring.visible = P.orbits); });
+$('cPreset').addEventListener('change', e => { P.preset = e.target.value; rebuildAll(); });
+{ const ls = $('layoutSel'); ls.value = LAYOUT; ls.addEventListener('change', () => { LAYOUT = ls.value; try { localStorage.setItem('planetLayout', LAYOUT); } catch (e) {} if (focusIdx >= 0) flyTo(focusIdx); }); }
+$('cSeed').addEventListener('click', () => { P.seedSalt = (P.seedSalt*48271 + 12345 + (Math.random()*1e6|0)) % 100003; rebuildAll(); });
+
+/* ---------- live stats ---------- */
+const fpsHist = new Array(120).fill(0), g2 = $('gFps').getContext('2d');
+let frames = 0, lastStat = performance.now(), cpuAcc = 0, buildMs = 0;
+const fmtN = n => n >= 1e6 ? (n/1e6).toFixed(2)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'k' : String(Math.round(n));
+const fmtB = b => b >= 1048576 ? (b/1048576).toFixed(1)+' MB' : (b/1024).toFixed(0)+' KB';
+function sceneBudget(){
+  let tri = 0, terrain = 0, props = 0, geoBytes = 0; const seen = new Set();
+  scene.traverseVisible(o => { if (!o.isMesh || !o.geometry || (o.material && o.material.visible === false)) return; const g = o.geometry;
+    let t = ((g.index ? g.index.count : g.attributes.position.count)/3) * (o.isInstancedMesh ? o.count : 1);
+    if (g.drawRange && g.drawRange.count !== Infinity && g.index) t = Math.min(t, g.drawRange.count/3);
+    tri += t; if (o.userData.kind === 'terrain') terrain += t; else if (o.isInstancedMesh) props += t;
+    if (!seen.has(g)) { seen.add(g); for (const k in g.attributes) geoBytes += g.attributes[k].array.byteLength; if (g.index) geoBytes += g.index.array.byteLength; } });
+  return { tri, terrain, props, geoBytes, geos:seen.size };
+}
+function updateStats(now){
+  const dtS = (now - lastStat)/1000; const fps = frames/dtS, frameMs = 1000*dtS/frames, cpu = cpuAcc/frames; frames = 0; lastStat = now; cpuAcc = 0;
+  fpsHist.push(fps); fpsHist.shift();
+  if (!dbg.classList.contains('open')) return;
+  $('sFps').textContent = fps.toFixed(0); $('bFps').style.width = Math.min(100, fps/60*100)+'%';
+  $('sFrame').textContent = frameMs.toFixed(1)+' ms';
+  $('sCpu').textContent = cpu.toFixed(2)+' ms ('+Math.min(999, cpu/16.7*100).toFixed(0)+'%)'; $('bCpu').style.width = Math.min(100, cpu/16.7*100)+'%';
+  $('sGpu').textContent = gpuMs == null ? 'n/a' : gpuMs.toFixed(2)+' ms ('+Math.min(999, gpuMs/16.7*100).toFixed(0)+'%)'; $('bGpu').style.width = gpuMs == null ? '0' : Math.min(100, gpuMs/16.7*100)+'%';
+  $('sHeap').textContent = performance.memory ? fmtB(performance.memory.usedJSHeapSize) : 'n/a';
+  const inf = renderer.info, sb = sceneBudget(); let texMem = 0; for (const k in texBytes) texMem += texBytes[k];
+  $('sTri').textContent = fmtN(inf.render.triangles); $('sCalls').textContent = inf.render.calls; $('sSceneTri').textContent = fmtN(sb.tri);
+  $('sSplit').textContent = `${fmtN(sb.terrain)} / ${fmtN(sb.props)} / ${fmtN(sb.tri-sb.terrain-sb.props)}`;
+  $('sGeo').textContent = sb.geos; $('sNear').textContent = PLANETS.filter(p => p.near).length + ' / ' + PLANETS.length;
+  $('sTex').textContent = inf.memory.textures; $('sTexMem').textContent = '~'+fmtB(texMem); $('sGeoMem').textContent = '~'+fmtB(sb.geoBytes); $('sBuild').textContent = buildMs.toFixed(0)+' ms';
+  $('sAssets').innerHTML = Object.entries(MODELS).filter(([k,g]) => g.userData && g.userData.tris).map(([k,g]) => `<div class="kv"><span>${g.userData.final ? k + ' (OPD final)' : MODEL_FILES[k] + '.glb'}</span><span>${g.userData.tris}</span></div>`).join('');
+  const E = { towns:0, roads:0, people:0, cars:0, animals:0, boats:0, birds:0, props:0 }; for (const pl of PLANETS) for (const k in E) E[k] += pl.eco[k] || 0;
+  $('sEco').innerHTML = [['Towns / roads',`${E.towns} / ${E.roads}`],['People (OPD models)',E.people],['Cars (OPD model)',E.cars],['Land animals',E.animals],['Boats',E.boats],['Birds',E.birds],['Trees, ferns, shrubs & rocks',E.props]].map(([a,b]) => `<div class="kv"><span>${a}</span><span>${b}</span></div>`).join('');
+  g2.clearRect(0,0,272,44); g2.strokeStyle = '#6ea2ff'; g2.lineWidth = 1.5; g2.beginPath(); fpsHist.forEach((v,i) => { const x = i/(fpsHist.length-1)*272, y = 44 - Math.min(1, v/75)*40 - 2; i ? g2.lineTo(x,y) : g2.moveTo(x,y); }); g2.stroke();
+}
+
+/* =====================================================================
+   BUILD / REBUILD
+   ===================================================================== */
+async function rebuildAll(){
+  $('loading').classList.remove('done'); setLoad(0, 'Painting planet textures…'); await tick();
+  const t0 = performance.now();
+  for (let i = 0; i < PLANETS.length; i++) { const pl = PLANETS[i]; buildTerrain(pl); setLoad((i+.5)/PLANETS.length, `Painting planets… ${i+1}/${PLANETS.length}`); await tick(); if (pl.def.hero) { buildLife(pl); await tick(); } }
+  applyWireframe(); applyCloudAmount(); buildMs = performance.now() - t0; unpin(); card.classList.remove('show'); shownIdx = -1;
+  $('loading').classList.add('done');
+  upgradeTexture(PLANETS[PLANETS.length-1]);           // the hero planet is always close: give it the 2048 texture
+}
+function rebuildLife(){ const t0 = performance.now(); for (const pl of PLANETS) if (pl.def.hero) buildLife(pl); applyWireframe(); buildMs = performance.now() - t0; }
+
+/* =====================================================================
+   UI + LOOP
+   ===================================================================== */
+const spinBtn = $('spin'); spinBtn.setAttribute('aria-pressed', String(userAuto));
+spinBtn.addEventListener('click', () => { userAuto = !userAuto; spinBtn.setAttribute('aria-pressed', String(userAuto)); });
+$('reseed').addEventListener('click', () => { P.seedSalt = (P.seedSalt*48271 + 12345 + (Math.random()*1e6|0)) % 100003; rebuildAll(); });
+function resize(){ const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w/h; camera.fov = w/h < 1 ? 52 : 35; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+const _bq = new THREE.Quaternion(), _bm = new THREE.Matrix4(), _dax = new V3(.3,.9,.2).normalize();
+const clock = new THREE.Clock(), _tgt = new V3(), _delta = new V3(), _off = new V3(), _wd = new V3(), _wt = new V3(), _goal = new V3();
+function frame(){
+  const t0 = performance.now();
+  const dt = Math.min(clock.getDelta(), .05), k = reduceMotion ? 0 : P.timeScale, act = activeIdx();
+  for (const pl of PLANETS) {
+    const def = pl.def, slow = pl.idx === act ? .25 : 1;                                  // the planet you are looking at eases to a crawl
+    if (!def.hero) pl.ring.material.uniforms.uAng.value = pl.angle;
+    if (!def.hero) { pl.angle += dt * k * slow * .22 * Math.pow(ORBIT0/def.orbit, 1.5); pl.holder.position.set(Math.cos(pl.angle)*def.orbit*def.ex, 0, Math.sin(pl.angle)*def.orbit); }
+    pl.spin.rotation.y += dt * k * slow * .25 * P.spin; if (pl.glassLogo) pl.glassLogo.rotation.y += dt * .9;
+    if (pl.cloud) {                                                                  // volumetric clouds: feed the shader in planet-local space
+      const u = pl.cloud.material.uniforms; pl.body.updateWorldMatrix(true, false); pl.cloudRot += dt*k*.012;
+      u.uCam.value.copy(camera.position); pl.body.worldToLocal(u.uCam.value);
+      pl.body.getWorldQuaternion(_bq).invert(); u.uSunL.value.copy(SUN_DIR).applyQuaternion(_bq).normalize();
+      u.uDrift.value.setFromMatrix4(_bm.makeRotationAxis(_dax, pl.cloudRot)); u.uTime.value = (u.uTime.value + 1.37) % 97; waterT.value += dt*k; swT.value += dt*k; vhU.value = renderer.domElement.height;
+      // Camera near/inside the layer: swap to a huge BackSide shell around the camera so no triangle edge or near-plane cut can crop the cloud (that was the straight-edged cropping).
+      const inside = u.uCam.value.length() < CLOUD_ROUT*1.6, sc = inside ? 6 : 1; pl.cloud.scale.setScalar(sc); u.uMS.value = sc; u.uFade.value = smooth(1.02, 1.45, u.uCam.value.length());   // descend into the layer -> clouds thin out instead of fogging the ground
+      pl.cloud.material.side = inside ? THREE.BackSide : THREE.FrontSide; pl.cloud.material.depthTest = !inside;
+    }
+    glassL.value.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse);
+    pl.glow += ((pl.idx === act ? 1.9 : 1) - pl.glow) * Math.min(1, dt*8); pl.atmo.material.uniforms.uK.value = P.atmosphere * pl.glow * (def.atmo == null ? 1 : def.atmo);
+    // level of detail: props / people / animals only on planets near the camera
+    pl.holder.getWorldPosition(_wp); const n = camera.position.distanceTo(_wp) < (def.hero ? 90 : 3.5 + def.R*4);
+    if (n !== pl.near) { pl.near = n; if (pl.life) pl.life.visible = n; }
+    if (pl.near && pl.life) updateLife(pl, dt, k);
+  }
+  // camera: follow the focused planet, and ease the zoom
+  const kk = 1 - Math.pow(.0015, dt);
+  { const wantShift = layoutActive() && focusIdx >= 0 ? (LAYOUT === 'right' ? .38 : -.38)*innerWidth : 0; shiftPx += (wantShift - shiftPx)*Math.min(1, dt*5);
+    if (Math.abs(shiftPx) > .5) camera.setViewOffset(innerWidth, innerHeight, -shiftPx, 0, innerWidth, innerHeight); else if (camera.view && camera.view.enabled) camera.clearViewOffset(); }
+  if (focusIdx >= 0) PLANETS[focusIdx].holder.getWorldPosition(_tgt); else _tgt.set(0,0,0);
+  _delta.copy(_tgt).sub(controls.target).multiplyScalar(kk); controls.target.add(_delta); camera.position.add(_delta);
+  if (zoomTo != null) { _off.copy(camera.position).sub(controls.target); const len = _off.length(), nl = len + (zoomTo - len)*kk; _off.setLength(nl); camera.position.copy(controls.target).add(_off); if (Math.abs(nl - zoomTo) < .02) zoomTo = null; }
+  if (aligning && focusIdx >= 0) {            // swing the camera round to the sunlit side (between the sun and the planet's direction of travel)
+    _off.copy(camera.position).sub(controls.target); const len = _off.length(); _off.normalize();
+    _goal.copy(SUN_DIR).addScaledVector(UP, .3).normalize();
+    _off.lerp(_goal, kk*.7).normalize(); camera.position.copy(controls.target).addScaledVector(_off, len); if (_off.dot(_goal) > .9995) aligning = false;
+  }
+  orbitK.value = smooth(2, 12, camera.position.distanceTo(controls.target));         // rings fade out when you zoom in on a planet
+  controls.minDistance = focusIdx < 0 ? HERO.R*1.12 : 1.0; controls.enabled = focusIdx < 0;     // no orbiting while a moon is isolated (you would see the big planet swing behind the glass)
+  controls.autoRotate = userAuto && focusIdx < 0 && act < 0;
+  controls.update(); placeCard(); placeLabels();
+  gpuPoll(); gpuBegin(); renderer.render(scene, camera); gpuEnd();
+  cpuAcc += performance.now() - t0; frames++;
+  const now = performance.now(); if (now - lastStat > 500) updateStats(now);
+}
+
+(async () => {
+  try { await loadAssets(); makeFernMat(); }
+  catch (e) {
+    console.error(e);
+    fail(`<div><b>Couldn't load the OPD model files.</b><br><br>This page loads <code>assets/opd/*.glb</code>, which browsers block when the file is opened directly.<br>Serve this folder instead, e.g. <code>python -m http.server 5510</code>, then open <code>http://127.0.0.1:5510/</code>.<br><br><small>${esc(e && e.message || e)}</small></div>`);
+    return;
+  }
+  PROFILES.forEach((def, i) => createPlanet(def, i));
+  createPlanet(HERO, PROFILES.length);                 // the main planet lives at the end of the list
+  await rebuildAll();
+  window.__dbg = { PLANETS, renderer, scene, camera, cloudUniforms, controls };
+  renderer.setAnimationLoop(frame);
+})();
+</script>
+</body>
+</html>
